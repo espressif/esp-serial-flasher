@@ -18,8 +18,6 @@
 #define DMA_CHAN 1
 #endif
 
-#define WORD_ALIGNED(ptr) ((size_t)ptr % sizeof(size_t) == 0)
-
 LOADER_PORT_STDIO_LOG_CALLBACK(esp32_spi_log, "esf-spi");
 
 static esp_loader_error_t esp32_spi_port_init(esp_loader_port_t *port)
@@ -113,7 +111,7 @@ static esp_loader_error_t esp32_spi_read(esp_loader_port_t *port, uint8_t *data,
     esp32_spi_port_t *p = container_of(port, esp32_spi_port_t, port);
     (void)timeout;
 
-    if (data == NULL || !WORD_ALIGNED(data)) {
+    if (data == NULL) {
         return ESP_LOADER_ERROR_INVALID_PARAM;
     }
 

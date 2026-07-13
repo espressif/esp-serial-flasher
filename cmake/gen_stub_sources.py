@@ -11,7 +11,9 @@ The bundled-provider source and public stub declaration header are also written/
 
 For each plugin in PLUGINS that a JSON file has, the chip file also defines a
 <c_var>_<plugin> stub with the core stub segments followed by the plugin segments.
-The core stub data is shared, not duplicated.
+The core stub data is shared, not duplicated. Stubs of plugins in PROVIDER_PLUGINS
+are declared in the bundled-provider source and selected by the public
+esp_loader_<plugin>_stub_provider.
 
 JSON format (espressif/esp-flasher-stub):
     { "entry": <uint32>, "text": "<base64>", "text_start": <uint32>,
@@ -71,7 +73,12 @@ EXTRA_STUBS = [
 # Plugins: JSON "plugins" names, each with its own stub variants. They are not in
 # the public header: the SDIO protocol declares its stubs and uploads them itself
 # during esp_loader_connect().
-PLUGINS = ("sdio",)
+PLUGINS = ("spi", "sdio")
+
+# Plugins whose stubs are selected by a public esp_loader_<plugin>_stub_provider, to be
+# passed to esp_loader_connect_with_stub_provider() over ESP_LOADER_PROTOCOL_<PLUGIN>.
+# Only the provider is in the public header, not the stubs.
+PROVIDER_PLUGINS = ("spi",)
 
 LICENSE_HEADER = """\
 // SPDX-FileCopyrightText: 2025-{year} Espressif Systems (Shanghai) CO LTD
@@ -198,7 +205,41 @@ def write_chip_file(
         f.write(content)
 
 
-def write_bundled_provider_file(path: str, version: str, year: int, chips) -> None:
+def _plugin_provider_lines(name: str, chips) -> list:
+    """Return esp_loader_<name>_stub_provider, which selects <c_var>_<name> for each of the chips."""
+    lines = [
+        f"const esp_stub_t *esp_loader_{name}_stub_provider(esp_loader_t *loader, target_chip_t chip, void *ctx)",
+        "{",
+    ]
+    # Only the ESP32-P4 selection uses loader.
+    if not any(enum_name == "ESP32P4_CHIP" for enum_name, _json, _c_var in chips):
+        lines.append("    (void)loader;")
+    lines.extend(["    (void)ctx;", "", "    switch (chip) {"])
+    for enum_name, _json, c_var in chips:
+        if enum_name == "ESP32P4_CHIP":
+            lines.extend(
+                [
+                    f"    case {enum_name}: {{",
+                    "        /* GET_SECURITY_INFO is not served by the ROM over SPI, so select by the",
+                    "         * eFuse chip revision instead of the ECO version. */",
+                    "        uint16_t revision;",
+                    "        bool got_rev = (esp_loader_get_chip_revision(loader, &revision) == ESP_LOADER_SUCCESS);",
+                    "        return (got_rev && revision >= 300)",
+                    f"               ? &{c_var}_{name} : &esp_stub_esp32p4rev1_{name};",
+                    "    }",
+                ]
+            )
+        else:
+            lines.extend([f"    case {enum_name}:", f"        return &{c_var}_{name};"])
+    lines.extend(["    default:", "        return NULL;", "    }", "}", ""])
+    return lines
+
+
+def write_bundled_provider_file(
+    path: str, version: str, year: int, chips, plugin_stubs, plugin_chips
+) -> None:
+    """plugin_stubs maps each plugin in PROVIDER_PLUGINS to the c_vars that have it,
+    plugin_chips to the chips that have it."""
     lines = [
         BUNDLED_PROVIDER_LICENSE.format(year_suffix=f"-{year}" if year > 2026 else ""),
         f"// auto-generated from esp-flasher-stub v{version}",
@@ -207,12 +248,24 @@ def write_bundled_provider_file(path: str, version: str, year: int, chips) -> No
         '#include "esp_loader_stubs.h"',
         '#include "esp_targets.h"',
         "",
-        "static const esp_stub_t *bundled_provider(esp_loader_t *loader, target_chip_t chip, void *ctx)",
-        "{",
-        "    (void)ctx;",
-        "",
-        "    switch (chip) {",
     ]
+    for name, c_vars in plugin_stubs.items():
+        if not c_vars:
+            continue
+        lines.append(
+            f"/** @brief Bundled flasher stubs with the {name.upper()} plugin. */"
+        )
+        lines.extend(f"extern const esp_stub_t {c_var}_{name};" for c_var in c_vars)
+        lines.append("")
+    lines.extend(
+        [
+            "static const esp_stub_t *bundled_provider(esp_loader_t *loader, target_chip_t chip, void *ctx)",
+            "{",
+            "    (void)ctx;",
+            "",
+            "    switch (chip) {",
+        ]
+    )
 
     for enum_name, _json, c_var in chips:
         if enum_name == "ESP32P4_CHIP":
@@ -228,16 +281,18 @@ def write_bundled_provider_file(path: str, version: str, year: int, chips) -> No
             )
         else:
             lines.extend([f"    case {enum_name}:", f"        return &{c_var};"])
+    lines.extend(["    default:", "        return NULL;", "    }", "}", ""])
+    for name, p_chips in plugin_chips.items():
+        lines.extend(_plugin_provider_lines(name, p_chips))
     lines.extend(
         [
-            "    default:",
-            "        return NULL;",
-            "    }",
-            "}",
-            "",
             "esp_loader_error_t esp_loader_connect_with_stub(esp_loader_t *loader,",
             "        esp_loader_connect_args_t *connect_args)",
             "{",
+            "    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI || loader->_protocol_type == ESP_LOADER_PROTOCOL_SDIO) {",
+            "        return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;",
+            "    }",
+            "",
             "    return esp_loader_connect_with_stub_provider(loader, connect_args, bundled_provider, NULL);",
             "}",
             "",
@@ -255,6 +310,15 @@ def write_header_file(path: str, version: str, year: int, chips, extra_stubs) ->
     declarations.extend(
         f"extern const esp_stub_t {c_var};" for _json, c_var in extra_stubs
     )
+    provider_declarations = "".join(
+        "\n/**\n"
+        f"  * @brief Selects a bundled flasher stub with the {name.upper()} transport plugin for the detected chip.\n"
+        "  *\n"
+        f"  * Pass to esp_loader_connect_with_stub_provider() to connect over {name.upper()}.\n"
+        "  */\n"
+        f"const esp_stub_t *esp_loader_{name}_stub_provider(esp_loader_t *loader, target_chip_t chip, void *ctx);\n"
+        for name in PROVIDER_PLUGINS
+    )
     content = (
         PUBLIC_HEADER_LICENSE.format(year_suffix=f"-{year}" if year > 2026 else "")
         + f"""\
@@ -271,7 +335,7 @@ extern "C" {{
 
 /** @brief Bundled per-chip flasher stubs. */
 {chr(10).join(declarations)}
-
+{provider_declarations}
 #ifdef __cplusplus
 }}
 #endif
@@ -300,6 +364,8 @@ if __name__ == "__main__":
 
     os.makedirs(stubs_src, exist_ok=True)
 
+    plugin_stubs = {name: [] for name in PROVIDER_PLUGINS}
+
     def fetch_and_write(json_name, c_var):
         print(f"  Processing {json_name} → {c_var}.c ...")
         if override_path:
@@ -314,6 +380,9 @@ if __name__ == "__main__":
         write_chip_file(
             out_path, version, year, json_name, c_var, entry, segments, plugins
         )
+        for name in plugins:
+            if name in plugin_stubs:
+                plugin_stubs[name].append(c_var)
 
     for _enum, json_name, c_var in CHIPS:
         fetch_and_write(json_name, c_var)
@@ -321,9 +390,22 @@ if __name__ == "__main__":
     for json_name, c_var in EXTRA_STUBS:
         fetch_and_write(json_name, c_var)
 
+    plugin_chips = {
+        name: [
+            chip
+            for chip in CHIPS
+            if chip[2] in c_vars
+            # ESP32P4_CHIP also selects the plugin variant of esp_stub_esp32p4rev1.
+            and (chip[0] != "ESP32P4_CHIP" or "esp_stub_esp32p4rev1" in c_vars)
+        ]
+        for name, c_vars in plugin_stubs.items()
+    }
+
     provider_path = os.path.join(stubs_src, "esp_stub_bundled.c")
     print(f"  Writing {provider_path} ...")
-    write_bundled_provider_file(provider_path, version, year, CHIPS)
+    write_bundled_provider_file(
+        provider_path, version, year, CHIPS, plugin_stubs, plugin_chips
+    )
 
     header_path = os.path.join(public_inc, "esp_loader_stubs.h")
     print(f"  Writing {header_path} ...")

@@ -28,6 +28,13 @@ extern const esp_stub_t esp_stub_esp32h21;
 extern const esp_stub_t esp_stub_esp32h4;
 extern const esp_stub_t esp_stub_esp32p4rev1;
 
+/**
+  * @brief Selects a bundled flasher stub with the SPI transport plugin for the detected chip.
+  *
+  * Pass to esp_loader_connect_with_stub_provider() to connect over SPI.
+  */
+const esp_stub_t *esp_loader_spi_stub_provider(esp_loader_t *loader, target_chip_t chip, void *ctx);
+
 #ifdef __cplusplus
 }
 #endif

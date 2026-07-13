@@ -332,7 +332,9 @@ target_chip_t esp_loader_get_target(esp_loader_t *loader);
 /**
   * @brief Connects to the target using a caller-selected flasher stub.
   *
-  * @note  Only supported on the serial (SLIP) interface.
+  * @note  Supported on the serial (SLIP) and SPI interfaces. Over SPI, the
+  *        provider must return a stub with the SPI transport plugin, such as
+  *        the ones selected by @c esp_loader_spi_stub_provider from esp_loader_stubs.h.
   *
   * @param loader[in]       Pointer to initialized loader context.
   * @param connect_args[in] Timing parameters to be used for connecting to target.
@@ -354,7 +356,10 @@ esp_loader_error_t esp_loader_connect_with_stub_provider(esp_loader_t *loader,
 /**
   * @brief Connects to the target using the bundled flasher stub
   *
-  * @note  Only supported on the serial (SLIP) interface.
+  * @note  Only supported on the serial (SLIP) interface. Over SPI, call
+  *        esp_loader_connect_with_stub_provider() with @c esp_loader_spi_stub_provider from
+  *        esp_loader_stubs.h, which selects a bundled stub with the SPI
+  *        transport plugin.
   *
   * @param loader[in]       Pointer to initialized loader context.
   * @param connect_args[in] Timing parameters to be used for connecting to target.
@@ -451,8 +456,6 @@ esp_loader_error_t esp_loader_flash_finish(esp_loader_t *loader, esp_loader_flas
 /**
   * @brief Initiates compressed flash operation (DEFLATE/zlib stream).
   *
-  * @note  Only supported on the serial (SLIP) interface.
-  *
   * @note  The deflate path does not accumulate an MD5 digest internally (the compressed
   *        data stream cannot be hashed to match the plaintext MD5). Use
   *        esp_loader_flash_verify_known_md5() after flashing to verify the uncompressed
@@ -514,8 +517,6 @@ esp_loader_error_t esp_loader_flash_detect_size(esp_loader_t *loader, uint32_t *
 /**
   * @brief Reads from the target flash.
   *
-  * @note  Only supported on the serial (SLIP) interface.
-  *
   * @param loader[in]  Pointer to initialized loader context.
   * @param buf[out] Buffer to read into
   * @param address[in] Flash address to read from.
@@ -555,8 +556,6 @@ esp_loader_error_t esp_loader_flash_erase_region(esp_loader_t *loader, uint32_t 
 
 /**
   * @brief Get the security info of the target chip
-  *
-  * @note  Only supported on the serial (SLIP) interface.
   *
   * @param loader[in]        Pointer to initialized loader context.
   * @param security_info[out] The security info structure

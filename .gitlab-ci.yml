@@ -53,7 +53,7 @@ build_target_app:
         PATHS: "zephyr_example:pi_pico_example:linux_example"
       - TARGET_CHIP: esp32c3
         BUILD_TYPE: flash
-        PATHS: "esp32_usb_cdc_acm_example"
+        PATHS: "esp32_usb_cdc_acm_example:esp32_spi_example"
       - TARGET_CHIP: esp32c3
         BUILD_TYPE: ram
         PATHS: "esp32_spi_load_ram_example"
@@ -372,7 +372,7 @@ test_esp2:
     - when: always
   script:
     - cd $CI_PROJECT_DIR
-    - pytest --target=esp32s3 --port=/dev/serial_ports/ESP32S3_ESP32C3 -k 'not test_esp32_spi_load_ram_example'
+    - pytest --target=esp32s3 --port=/dev/serial_ports/ESP32S3_ESP32C3 -k 'not test_esp32_spi_load_ram_example and not test_esp32_spi_example'
 
 test_esp4:
   extends: .test_template

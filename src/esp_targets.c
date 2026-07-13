@@ -41,9 +41,12 @@ typedef struct {
 #define CHIP_ID_NONE 0xFF
 
 // Used for ESP32P4 chip detection, other chips uses ROM magic value
-#define ESP32P4_SPI_DATE_REG 0x500d0000
+#define ESP32P4_SPI_DATE_REG 0x500d00f0
 #define ESP32P4_SPI_DATE_REG_MASK 0x7FFFFFF
-#define ESP32P4_SPI_DATE_REG_VALUE 0x2207202
+static const uint32_t esp32p4_spi_date_reg_values[] = {
+    0x2207202, // chip revision < v3.0
+    0x2403190, // chip revision >= v3.0
+};
 
 static esp_loader_error_t spi_config_esp32(esp_loader_t *loader, uint32_t efuse_base, uint32_t *spi_config);
 static esp_loader_error_t spi_config_esp32xx(esp_loader_t *loader, uint32_t efuse_base, uint32_t *spi_config);
@@ -359,8 +362,21 @@ esp_loader_error_t loader_detect_chip(esp_loader_t *loader)
     }
 
     uint32_t magic_value;
-    RETURN_ON_ERROR(esp_loader_read_register(loader, CHIP_DETECT_MAGIC_REG_ADDR, &magic_value));
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+        // ESP32-P4 has different memory map, so the same register as for other chips cannot be used
+        // to detect the chip. Date register of SPI peripheral is used instead. There is low probability
+        // that the date register will have same value as for other chips and it will also be at different
+        // address.
+        RETURN_ON_ERROR(esp_loader_read_register(loader, ESP32P4_SPI_DATE_REG, &magic_value));
+        for (size_t index = 0; index < sizeof(esp32p4_spi_date_reg_values) / sizeof(esp32p4_spi_date_reg_values[0]); index++) {
+            if ((magic_value & ESP32P4_SPI_DATE_REG_MASK) == esp32p4_spi_date_reg_values[index]) {
+                loader->_target = ESP32P4_CHIP;
+                goto success;
+            }
+        }
+    }
 
+    RETURN_ON_ERROR(esp_loader_read_register(loader, CHIP_DETECT_MAGIC_REG_ADDR, &magic_value));
     for (int chip = 0; chip < ESP_MAX_CHIP; chip++) {
         for (int index = 0; index < esp_target[chip].magic_values_count; index++) {
             if (magic_value == esp_target[chip].chip_magic_value[index]) {
@@ -368,16 +384,6 @@ esp_loader_error_t loader_detect_chip(esp_loader_t *loader)
                 goto success;
             }
         }
-    }
-
-    // ESP32-P4 has different memory map, so the same register as for other chips cannot be used
-    // to detect the chip. Date register of SPI peripheral is used instead. There is low probability
-    // that the date register will have same value as for other chips and it will also be at different
-    // address.
-    RETURN_ON_ERROR(esp_loader_read_register(loader, ESP32P4_SPI_DATE_REG, &magic_value));
-    if ((magic_value & ESP32P4_SPI_DATE_REG_MASK) == ESP32P4_SPI_DATE_REG_VALUE) {
-        loader->_target = ESP32P4_CHIP;
-        goto success;
     }
 
     return ESP_LOADER_ERROR_INVALID_TARGET;
