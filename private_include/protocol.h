@@ -252,6 +252,8 @@ typedef struct __attribute__((packed))
 #define GET_SECURITY_INFO_DIS_USB (1 << 8)
 #define GET_SECURITY_INFO_DIS_DOWNLOAD_DCACHE (1 << 9)
 #define GET_SECURITY_INFO_DIS_DOWNLOAD_ICACHE (1 << 10)
+#define GET_SECURITY_INFO_SDC_EN (1 << 11)
+#define GET_SECURITY_INFO_SDC_USE_NONCE (1 << 12)
 
 typedef struct __attribute__((packed))
 {

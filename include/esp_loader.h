@@ -108,6 +108,10 @@ typedef struct {
     bool flash_encryption_enabled;
     bool dcache_in_uart_download_disabled;
     bool icache_in_uart_download_disabled;
+    bool sdc_enabled;             // Secure Debug Controller enabled; ESP32-S31 only
+    bool sdc_use_nonce;           // Secure Debug Controller uses a nonce; ESP32-S31 only
+    uint8_t flash_crypt_cnt;      // Flash encryption counter eFuse; enabled when an odd number of bits is set
+    uint8_t key_purposes[7];      // KEY_PURPOSE of eFuse key blocks; all zero on ESP32-C2
 } esp_loader_target_security_info_t;
 
 /**

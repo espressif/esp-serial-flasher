@@ -820,16 +820,16 @@ esp_loader_error_t esp_loader_get_security_info(esp_loader_t *loader,
         (resp.flags & GET_SECURITY_INFO_HARD_DIS_JTAG) != 0;
     security_info->usb_disabled = (resp.flags & GET_SECURITY_INFO_DIS_USB) != 0;
 
-    uint32_t key_purposes_bit_cnt = 0;
-    for (size_t byte = 0; byte < sizeof(resp.key_purposes); byte++) {
-        key_purposes_bit_cnt += byte_popcnt(resp.key_purposes[byte]);
-    }
-    security_info->flash_encryption_enabled = key_purposes_bit_cnt % 2;
+    security_info->flash_crypt_cnt = resp.flash_crypt_cnt;
+    security_info->flash_encryption_enabled = byte_popcnt(resp.flash_crypt_cnt) % 2;
+    memcpy(security_info->key_purposes, resp.key_purposes, sizeof(security_info->key_purposes));
 
     security_info->dcache_in_uart_download_disabled =
         (resp.flags & GET_SECURITY_INFO_DIS_DOWNLOAD_DCACHE) != 0;
     security_info->icache_in_uart_download_disabled =
         (resp.flags & GET_SECURITY_INFO_DIS_DOWNLOAD_ICACHE) != 0;
+    security_info->sdc_enabled = (resp.flags & GET_SECURITY_INFO_SDC_EN) != 0;
+    security_info->sdc_use_nonce = (resp.flags & GET_SECURITY_INFO_SDC_USE_NONCE) != 0;
 
     return ESP_LOADER_SUCCESS;
 }
