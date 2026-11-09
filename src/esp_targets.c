@@ -20,6 +20,7 @@ typedef struct {
     uint32_t chip_id;
     read_spi_config_t read_spi_config;
     bool encryption_in_begin_flash_cmd;
+    target_security_bits_t security;
 } esp_target_t;
 
 // This ROM address has a different value on each chip model
@@ -39,6 +40,14 @@ typedef struct {
 #define ESP32_SPI_REG_BASE   0x3ff42000
 
 #define CHIP_ID_NONE 0xFF
+
+/* Security eFuse bits as read register offset from efuse_base and bit number. The
+ * BLK0 read registers start at 0x02C (0x000 on ESP32), so BLK0 bit N is in the word
+ * at BLK0 + (N / 32) * 4, bit N % 32. Taken from the eFuse field tables, except
+ * ESP32-H21, ESP32-H4 and ESP32-S31: no field tables for those yet, their bits are
+ * taken from esptool's target definitions. */
+#define EFUSE_BIT(off, b) { .offset = (off), .bit = (b) }
+#define EFUSE_BIT_ABSENT  { .offset = 0, .bit = EFUSE_REG_BIT_NONE }
 
 // Used for ESP32P4 chip detection, other chips uses ROM magic value
 #define ESP32P4_SPI_DATE_REG 0x500d00f0
@@ -72,6 +81,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0, // Not used
         .encryption_in_begin_flash_cmd = false,
         .chip_id = CHIP_ID_NONE,
+        .security = {   // ESP8266
+            .dis_dl_manual_encrypt = EFUSE_BIT_ABSENT,
+            .km_xts_key            = EFUSE_BIT_ABSENT,
+        },
     },
 
     // ESP32
@@ -92,6 +105,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x04,
         .encryption_in_begin_flash_cmd = false,
         .chip_id = 0,
+        .security = {   // BLK0 bit 199
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x018, 7),
+            .km_xts_key            = EFUSE_BIT_ABSENT,
+        },
     },
 
     // ESP32S2
@@ -112,6 +129,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 2,
+        .security = {   // BLK0 bit 51
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 19),
+            .km_xts_key            = EFUSE_BIT_ABSENT,
+        },
     },
 
     // ESP32C3
@@ -132,6 +153,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 5,
+        .security = {   // BLK0 bit 52
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
+            .km_xts_key            = EFUSE_BIT_ABSENT,
+        },
     },
 
     // ESP32S3
@@ -152,6 +177,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 9,
+        .security = {   // BLK0 bit 52
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
+            .km_xts_key            = EFUSE_BIT_ABSENT,
+        },
     },
 
     // ESP32C2
@@ -172,6 +201,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x40,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 12,
+        .security = {   // BLK0 bit 38
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 6),
+            .km_xts_key            = EFUSE_BIT_ABSENT,
+        },
     },
 
     // ESP32C5
@@ -192,6 +225,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 23,
+        .security = {   // BLK0 bits 52, 75
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
+            .km_xts_key            = EFUSE_BIT(0x034, 11),
+        },
     },
 
     // ESP32H2
@@ -212,6 +249,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 16,
+        .security = {   // BLK0 bit 52
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
+            .km_xts_key            = EFUSE_BIT_ABSENT,
+        },
     },
 
     // ESP32C6
@@ -232,6 +273,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 13,
+        .security = {   // BLK0 bit 52
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
+            .km_xts_key            = EFUSE_BIT_ABSENT,
+        },
     },
 
     // ESP32P4
@@ -252,6 +297,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 18,
+        .security = {   // BLK0 bits 52, 74
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
+            .km_xts_key            = EFUSE_BIT(0x034, 10),
+        },
     },
 
     // ESP32C61
@@ -272,6 +321,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 20,
+        .security = {   // BLK0 bit 46
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 14),
+            .km_xts_key            = EFUSE_BIT_ABSENT,
+        },
     },
 
     // ESP32S31
@@ -292,6 +345,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x50,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 32,
+        .security = {   // esptool
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
+            .km_xts_key            = EFUSE_BIT(0x034, 13),
+        },
     },
 
     // ESP32H21
@@ -312,6 +369,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 25,
+        .security = {   // esptool
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
+            .km_xts_key            = EFUSE_BIT_ABSENT,
+        },
     },
 
     // ESP32H4
@@ -332,6 +393,10 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 28,
+        .security = {   // esptool
+            .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 14),
+            .km_xts_key            = EFUSE_BIT(0x038, 20),
+        },
     },
 };
 
@@ -682,6 +747,16 @@ target_chip_t target_from_chip_id(const uint32_t chip_id)
     }
 
     return ESP_UNKNOWN_CHIP;
+}
+
+target_security_bits_t esp_targets_get_security_bits(target_chip_t target)
+{
+    if (target >= ESP_MAX_CHIP) {
+        return (target_security_bits_t) {
+            EFUSE_BIT_ABSENT, EFUSE_BIT_ABSENT
+        };
+    }
+    return esp_target[target].security;
 }
 
 uint32_t esp_targets_get_efuse_base(target_chip_t target)

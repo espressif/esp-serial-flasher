@@ -266,14 +266,17 @@ typedef struct __attribute__((packed))
 
 /* All command builder functions take esp_loader_t *loader as first param */
 
-esp_loader_error_t loader_flash_begin_cmd(esp_loader_t *loader, uint32_t *seq_num, uint32_t offset, uint32_t erase_size, uint32_t block_size, uint32_t blocks_to_write, bool encryption);
+/* encryption_field: send the trailing "encrypted" word (ROM on ESP32-S2 and newer, and the stub).
+ * encrypt: its value. */
+esp_loader_error_t loader_flash_begin_cmd(esp_loader_t *loader, uint32_t *seq_num, uint32_t offset, uint32_t erase_size, uint32_t block_size, uint32_t blocks_to_write,
+        bool encryption_field, bool encrypt);
 
 esp_loader_error_t loader_flash_data_cmd(esp_loader_t *loader, uint32_t *seq_num, const uint8_t *data, uint32_t size);
 
 esp_loader_error_t loader_flash_end_cmd(esp_loader_t *loader, bool stay_in_loader);
 
 esp_loader_error_t loader_flash_deflate_begin_cmd(esp_loader_t *loader, uint32_t *seq_num, uint32_t offset, uint32_t erase_size, uint32_t block_size,
-        uint32_t blocks_to_write, bool encryption);
+        uint32_t blocks_to_write, bool encryption_field, bool encrypt);
 
 esp_loader_error_t loader_flash_deflate_data_cmd(esp_loader_t *loader, uint32_t *seq_num, const uint8_t *data, uint32_t size);
 

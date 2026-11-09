@@ -19,6 +19,23 @@ typedef struct target_registers_t {
     uint32_t miso_dlen;
 } target_registers_t;
 
+/* One eFuse bit: offset of its read register from the eFuse base, and its bit number
+ * in that register. bit == EFUSE_REG_BIT_NONE: the chip has no such bit. */
+#define EFUSE_REG_BIT_NONE 0xFFu
+
+typedef struct {
+    uint8_t offset;
+    uint8_t bit;
+} efuse_reg_bit_t;
+
+/* The eFuse bits every chip's flash security checks read (esp_loader_security.c).
+ * Kept in the core, independent of the eFuse module, so flashing does not link the
+ * eFuse code. The ESP32 specific fields are in esp_loader_security.c. */
+typedef struct {
+    efuse_reg_bit_t dis_dl_manual_encrypt; /* DISABLE_DL_ENCRYPT on ESP32 */
+    efuse_reg_bit_t km_xts_key;            /* FORCE_USE_KEY_MANAGER_KEY XTS bit */
+} target_security_bits_t;
+
 /**
  * @brief Detect the connected target chip and populate ctx->target and ctx->reg.
  *
@@ -38,6 +55,7 @@ esp_loader_error_t loader_read_spi_config(esp_loader_t *loader, target_chip_t ta
 target_chip_t target_from_chip_id(uint32_t chip_id);
 const target_registers_t *get_esp_target_data(target_chip_t chip);
 uint32_t esp_targets_get_efuse_base(target_chip_t target);
+target_security_bits_t esp_targets_get_security_bits(target_chip_t target);
 esp_loader_error_t get_crystal_frequency_esp32c2(esp_loader_t *loader, uint32_t *frequency);
 
 /**

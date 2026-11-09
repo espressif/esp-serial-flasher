@@ -63,6 +63,7 @@ This library enables you to program Espressif SoCs from various host platforms u
 |       Secure Download Mode       |  ✅  |     ✅      | ❌  |  ❌  |
 |           Flash write            |  ✅  |     ✅      | 🔶  |  ✅  |
 | Compressed flash write (deflate) |  🔶  |     🔶      | 🔶  |  ✅  |
+|      Encrypted flash write       |  ✅  |     ✅      | 🔶  |  ✅  |
 |        Flash read (fast)         |  🔶  |     🔶      | 🔶  |  ✅  |
 |        Flash read (slow)         |  ✅  |     ✅      | ❌  |  ❌  |
 |        Flash erase (chip)        |  ✅  |     ✅      | 🔶  |  ✅  |
@@ -76,6 +77,8 @@ This library enables you to program Espressif SoCs from various host platforms u
 **Legend**: ✅ Supported | ❌ Not supported | 🔶 Requires connecting with stub (`esp_loader_connect_with_stub()`; over SPI `esp_loader_connect_with_stub_provider()` with `esp_loader_spi_stub_provider`, see below)
 
 eFuse read and burn are supported on all target devices above except ESP8266. See the [eFuse Guide](docs/efuse.md) for the per-chip capability matrix and the staged-write model.
+
+Flash writes and erases check the target's flash encryption, secure boot and secure download mode state first.
 
 > [!TIP]
 > Connecting with stub (`esp_loader_connect_with_stub()`) is recommended over the plain ROM bootloader connection when flash size on the host is not a limiting constraint. The stub unlocks faster flashing speeds (higher baud rates), flash sizes larger than 2 MB, compressed writes (deflate), and fast flash read. SDIO connects through the stub automatically. All supported chips now have a bundled stub. See [Flash Size Footprint](#flash-size-footprint) for the flash overhead introduced by the bundled stubs.

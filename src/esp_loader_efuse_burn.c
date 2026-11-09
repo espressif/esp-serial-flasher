@@ -683,6 +683,9 @@ static esp_loader_error_t efuse_burn_esp32(esp_loader_t *loader, esp_loader_efus
 
 esp_loader_error_t esp_loader_efuse_commit(esp_loader_t *loader, esp_loader_efuse_ctx_t *ctx)
 {
+    /* Also on failure: the fuses may be partially burned */
+    loader->_security_state_valid = false;
+
     if (loader->_target == ESP32_CHIP) {
         return efuse_burn_esp32(loader, ctx);
     }

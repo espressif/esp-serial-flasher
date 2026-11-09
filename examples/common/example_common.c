@@ -44,15 +44,25 @@ _Static_assert(sizeof(bootloader_addresses) / sizeof(bootloader_addresses[0]) ==
 
 static const char *get_error_string(const esp_loader_error_t error)
 {
-    const char *mapping[ESP_LOADER_ERROR_INVALID_RESPONSE + 1] = {
-        "NONE", "UNKNOWN", "TIMEOUT", "IMAGE SIZE",
-        "INVALID MD5", "INVALID PARAMETER", "INVALID TARGET",
-        "UNSUPPORTED CHIP", "UNSUPPORTED FUNCTION", "INVALID RESPONSE"
-    };
-
-    assert(error <= ESP_LOADER_ERROR_INVALID_RESPONSE);
-
-    return mapping[error];
+    switch (error) {
+    case ESP_LOADER_SUCCESS:                           return "NONE";
+    case ESP_LOADER_ERROR_FAIL:                        return "UNKNOWN";
+    case ESP_LOADER_ERROR_TIMEOUT:                     return "TIMEOUT";
+    case ESP_LOADER_ERROR_IMAGE_SIZE:                  return "IMAGE SIZE";
+    case ESP_LOADER_ERROR_INVALID_MD5:                 return "INVALID MD5";
+    case ESP_LOADER_ERROR_INVALID_PARAM:               return "INVALID PARAMETER";
+    case ESP_LOADER_ERROR_INVALID_TARGET:              return "INVALID TARGET";
+    case ESP_LOADER_ERROR_UNSUPPORTED_CHIP:            return "UNSUPPORTED CHIP";
+    case ESP_LOADER_ERROR_UNSUPPORTED_FUNC:            return "UNSUPPORTED FUNCTION";
+    case ESP_LOADER_ERROR_INVALID_RESPONSE:            return "INVALID RESPONSE";
+    case ESP_LOADER_ERROR_EFUSE_BLOCK_IN_USE:          return "EFUSE BLOCK IN USE";
+    case ESP_LOADER_ERROR_EFUSE_BURN_FAILED:           return "EFUSE BURN FAILED";
+    case ESP_LOADER_ERROR_FLASH_ENCRYPTION_DISABLED:   return "FLASH ENCRYPTION DISABLED";
+    case ESP_LOADER_ERROR_FLASH_ENCRYPTION_KEY:        return "FLASH ENCRYPTION KEY";
+    case ESP_LOADER_ERROR_ENCRYPTED_DOWNLOAD_DISABLED: return "ENCRYPTED DOWNLOAD DISABLED";
+    case ESP_LOADER_ERROR_FLASH_AREA_PROTECTED:        return "FLASH AREA PROTECTED";
+    }
+    return "UNKNOWN ERROR";
 }
 
 esp_loader_error_t connect_to_target(esp_loader_t *loader, uint32_t higher_transmission_rate)
