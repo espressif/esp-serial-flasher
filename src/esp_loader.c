@@ -817,10 +817,20 @@ esp_loader_error_t esp_loader_get_security_info(esp_loader_t *loader,
     uint32_t response_received_size = 0;
     RETURN_ON_ERROR(loader_get_security_info_cmd(loader, &resp, &response_received_size));
 
+    /* ESP32-S2 has no chip_id and eco_version. Its ROM, like every ROM but ESP8266's, sends
+     * two reserved bytes after the status, and the response parser takes the last two bytes
+     * as the status. A full response is cut to fit and loses them, the shorter ESP32-S2 one
+     * keeps them: its real status then follows the data and is checked here. */
+    const uint32_t esp32s2_size = sizeof(get_security_info_response_data_t) - 8;
+    const uint8_t *resp_bytes = (const uint8_t *)&resp;
     if (response_received_size == sizeof(get_security_info_response_data_t)) {
         security_info->target_chip = target_from_chip_id(resp.chip_id);
         security_info->eco_version = resp.eco_version;
-    } else if (response_received_size == sizeof(get_security_info_response_data_t) - 8) {
+    } else if (response_received_size == esp32s2_size ||
+               response_received_size == esp32s2_size + sizeof(response_status_t)) {
+        if (response_received_size > esp32s2_size && resp_bytes[esp32s2_size] != STATUS_SUCCESS) {
+            return ESP_LOADER_ERROR_INVALID_RESPONSE;
+        }
         security_info->target_chip = ESP32S2_CHIP;
         security_info->eco_version = 0;
     } else {
