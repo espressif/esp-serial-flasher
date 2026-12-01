@@ -65,3 +65,14 @@ esp_loader_error_t get_crystal_frequency_esp32c2(esp_loader_t *loader, uint32_t 
  * whose ROM can safely re-run its own power-on. Not usable in secure download mode.
  */
 esp_loader_error_t loader_power_on_flash_esp32p4(esp_loader_t *loader);
+
+/**
+ * @brief Disable the RTC watchdog and make the super watchdog feed itself.
+ *
+ * The bootloader or application can leave them running when the chip enters download
+ * mode without a full reset, typically through USB-Serial/JTAG, and the ROM does not
+ * feed them. The host cannot always tell which interface is used, so this runs on every
+ * chip with USB-Serial/JTAG and does nothing on the others. Not usable in secure
+ * download mode.
+ */
+esp_loader_error_t loader_disable_watchdogs(esp_loader_t *loader);

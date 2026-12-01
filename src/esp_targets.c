@@ -11,8 +11,20 @@
 
 typedef esp_loader_error_t (*read_spi_config_t)(esp_loader_t *loader, uint32_t efuse_base, uint32_t *spi_config);
 
+/* RTC watchdog and super watchdog registers. rwdt_config0 == 0: the chip has no
+ * USB-Serial/JTAG and its watchdogs are left alone. */
+typedef struct {
+    uint32_t rwdt_config0;
+    uint32_t rwdt_wprotect;
+    uint32_t swd_config;
+    uint32_t swd_wprotect;
+    uint32_t swd_wkey;
+    uint32_t swd_auto_feed_en;
+} target_wdt_regs_t;
+
 typedef struct {
     target_registers_t regs;
+    target_wdt_regs_t wdt;
     uint32_t efuse_base;
     const uint32_t *chip_magic_value;  // Pointer to array of magic values
     uint8_t magic_values_count;        // Number of valid magic values for this chip
@@ -48,6 +60,24 @@ typedef struct {
  * taken from esptool's target definitions. */
 #define EFUSE_BIT(off, b) { .offset = (off), .bit = (b) }
 #define EFUSE_BIT_ABSENT  { .offset = 0, .bit = EFUSE_REG_BIT_NONE }
+
+/* Watchdog registers of the chips with USB-Serial/JTAG, from ESP-IDF's register
+ * definitions. Each watchdog's config register must be unlocked by writing its
+ * key to the matching write protect register first. */
+#define RWDT_WKEY        0x50D83AA1
+#define RTC_CNTL_SWD_WKEY 0x8F1D312A
+#define LP_WDT_SWD_WKEY  0x50D83AA1
+
+#define ESP32C3_RTC_CNTL_BASE  0x60008000
+#define ESP32S3_RTC_CNTL_BASE  0x60008000
+#define ESP32C5_LP_WDT_BASE    0x600B1C00
+#define ESP32C6_LP_WDT_BASE    0x600B1C00
+#define ESP32C61_LP_WDT_BASE   0x600B1C00
+#define ESP32H2_LP_WDT_BASE    0x600B1C00
+#define ESP32H21_LP_WDT_BASE   0x600B1C00
+#define ESP32H4_LP_WDT_BASE    0x600B5400
+#define ESP32P4_LP_WDT_BASE    0x50116000
+#define ESP32S31_RTC_WDT_BASE  0x20801000
 
 // Used for ESP32P4 chip detection, other chips uses ROM magic value
 #define ESP32P4_SPI_DATE_REG 0x500d00f0
@@ -153,6 +183,14 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 5,
+        .wdt = {
+            .rwdt_config0     = ESP32C3_RTC_CNTL_BASE + 0x90,
+            .rwdt_wprotect    = ESP32C3_RTC_CNTL_BASE + 0xa8,
+            .swd_config       = ESP32C3_RTC_CNTL_BASE + 0xac,
+            .swd_wprotect     = ESP32C3_RTC_CNTL_BASE + 0xb0,
+            .swd_wkey         = RTC_CNTL_SWD_WKEY,
+            .swd_auto_feed_en = 1U << 31,
+        },
         .security = {   // BLK0 bit 52
             .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
             .km_xts_key            = EFUSE_BIT_ABSENT,
@@ -177,6 +215,14 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 9,
+        .wdt = {
+            .rwdt_config0     = ESP32S3_RTC_CNTL_BASE + 0x98,
+            .rwdt_wprotect    = ESP32S3_RTC_CNTL_BASE + 0xb0,
+            .swd_config       = ESP32S3_RTC_CNTL_BASE + 0xb4,
+            .swd_wprotect     = ESP32S3_RTC_CNTL_BASE + 0xb8,
+            .swd_wkey         = RTC_CNTL_SWD_WKEY,
+            .swd_auto_feed_en = 1U << 31,
+        },
         .security = {   // BLK0 bit 52
             .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
             .km_xts_key            = EFUSE_BIT_ABSENT,
@@ -225,6 +271,14 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 23,
+        .wdt = {
+            .rwdt_config0     = ESP32C5_LP_WDT_BASE + 0x00,
+            .rwdt_wprotect    = ESP32C5_LP_WDT_BASE + 0x18,
+            .swd_config       = ESP32C5_LP_WDT_BASE + 0x1c,
+            .swd_wprotect     = ESP32C5_LP_WDT_BASE + 0x20,
+            .swd_wkey         = LP_WDT_SWD_WKEY,
+            .swd_auto_feed_en = 1U << 18,
+        },
         .security = {   // BLK0 bits 52, 75
             .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
             .km_xts_key            = EFUSE_BIT(0x034, 11),
@@ -249,6 +303,14 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 16,
+        .wdt = {
+            .rwdt_config0     = ESP32H2_LP_WDT_BASE + 0x00,
+            .rwdt_wprotect    = ESP32H2_LP_WDT_BASE + 0x1c,
+            .swd_config       = ESP32H2_LP_WDT_BASE + 0x20,
+            .swd_wprotect     = ESP32H2_LP_WDT_BASE + 0x24,
+            .swd_wkey         = LP_WDT_SWD_WKEY,
+            .swd_auto_feed_en = 1U << 18,
+        },
         .security = {   // BLK0 bit 52
             .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
             .km_xts_key            = EFUSE_BIT_ABSENT,
@@ -273,6 +335,14 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 13,
+        .wdt = {
+            .rwdt_config0     = ESP32C6_LP_WDT_BASE + 0x00,
+            .rwdt_wprotect    = ESP32C6_LP_WDT_BASE + 0x18,
+            .swd_config       = ESP32C6_LP_WDT_BASE + 0x1c,
+            .swd_wprotect     = ESP32C6_LP_WDT_BASE + 0x20,
+            .swd_wkey         = LP_WDT_SWD_WKEY,
+            .swd_auto_feed_en = 1U << 18,
+        },
         .security = {   // BLK0 bit 52
             .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
             .km_xts_key            = EFUSE_BIT_ABSENT,
@@ -297,6 +367,14 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 18,
+        .wdt = {
+            .rwdt_config0     = ESP32P4_LP_WDT_BASE + 0x00,
+            .rwdt_wprotect    = ESP32P4_LP_WDT_BASE + 0x18,
+            .swd_config       = ESP32P4_LP_WDT_BASE + 0x1c,
+            .swd_wprotect     = ESP32P4_LP_WDT_BASE + 0x20,
+            .swd_wkey         = LP_WDT_SWD_WKEY,
+            .swd_auto_feed_en = 1U << 18,
+        },
         .security = {   // BLK0 bits 52, 74
             .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
             .km_xts_key            = EFUSE_BIT(0x034, 10),
@@ -321,6 +399,14 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 20,
+        .wdt = {
+            .rwdt_config0     = ESP32C61_LP_WDT_BASE + 0x00,
+            .rwdt_wprotect    = ESP32C61_LP_WDT_BASE + 0x18,
+            .swd_config       = ESP32C61_LP_WDT_BASE + 0x1c,
+            .swd_wprotect     = ESP32C61_LP_WDT_BASE + 0x20,
+            .swd_wkey         = LP_WDT_SWD_WKEY,
+            .swd_auto_feed_en = 1U << 18,
+        },
         .security = {   // BLK0 bit 46
             .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 14),
             .km_xts_key            = EFUSE_BIT_ABSENT,
@@ -345,6 +431,14 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x50,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 32,
+        .wdt = {
+            .rwdt_config0     = ESP32S31_RTC_WDT_BASE + 0x00,
+            .rwdt_wprotect    = ESP32S31_RTC_WDT_BASE + 0x18,
+            .swd_config       = ESP32S31_RTC_WDT_BASE + 0x1c,
+            .swd_wprotect     = ESP32S31_RTC_WDT_BASE + 0x20,
+            .swd_wkey         = LP_WDT_SWD_WKEY,
+            .swd_auto_feed_en = 1U << 18,
+        },
         .security = {   // esptool
             .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
             .km_xts_key            = EFUSE_BIT(0x034, 13),
@@ -369,6 +463,14 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 25,
+        .wdt = {
+            .rwdt_config0     = ESP32H21_LP_WDT_BASE + 0x00,
+            .rwdt_wprotect    = ESP32H21_LP_WDT_BASE + 0x1c,
+            .swd_config       = ESP32H21_LP_WDT_BASE + 0x20,
+            .swd_wprotect     = ESP32H21_LP_WDT_BASE + 0x24,
+            .swd_wkey         = LP_WDT_SWD_WKEY,
+            .swd_auto_feed_en = 1U << 18,
+        },
         .security = {   // esptool
             .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 20),
             .km_xts_key            = EFUSE_BIT_ABSENT,
@@ -393,6 +495,14 @@ static const esp_target_t esp_target[ESP_MAX_CHIP] = {
         .mac_efuse_offset = 0x44,
         .encryption_in_begin_flash_cmd = true,
         .chip_id = 28,
+        .wdt = {
+            .rwdt_config0     = ESP32H4_LP_WDT_BASE + 0x00,
+            .rwdt_wprotect    = ESP32H4_LP_WDT_BASE + 0x1c,
+            .swd_config       = ESP32H4_LP_WDT_BASE + 0x20,
+            .swd_wprotect     = ESP32H4_LP_WDT_BASE + 0x24,
+            .swd_wkey         = LP_WDT_SWD_WKEY,
+            .swd_auto_feed_en = 1U << 18,
+        },
         .security = {   // esptool
             .dis_dl_manual_encrypt = EFUSE_BIT(0x030, 14),
             .km_xts_key            = EFUSE_BIT(0x038, 20),
@@ -868,6 +978,25 @@ esp_loader_error_t loader_power_on_flash_esp32p4(esp_loader_t *loader)
                                     PMU_0P1A_TARGET0_DEFAULT));
     RETURN_ON_ERROR(modify_register(loader, PMU_EXT_LDO_P0_0P1A_REG, PMU_0P1A_FORCE_TIEH_SEL_0, 0));
     loader->_port->ops->delay_ms(loader->_port, 2);
+
+    return ESP_LOADER_SUCCESS;
+}
+
+esp_loader_error_t loader_disable_watchdogs(esp_loader_t *loader)
+{
+    const target_wdt_regs_t *wdt = &esp_target[loader->_target].wdt;
+    if (wdt->rwdt_config0 == 0) {
+        return ESP_LOADER_SUCCESS;
+    }
+
+    RETURN_ON_ERROR(esp_loader_write_register(loader, wdt->rwdt_wprotect, RWDT_WKEY));
+    RETURN_ON_ERROR(esp_loader_write_register(loader, wdt->rwdt_config0, 0));
+    RETURN_ON_ERROR(esp_loader_write_register(loader, wdt->rwdt_wprotect, 0));
+
+    /* The super watchdog cannot be disabled, only fed automatically */
+    RETURN_ON_ERROR(esp_loader_write_register(loader, wdt->swd_wprotect, wdt->swd_wkey));
+    RETURN_ON_ERROR(modify_register(loader, wdt->swd_config, 0, wdt->swd_auto_feed_en));
+    RETURN_ON_ERROR(esp_loader_write_register(loader, wdt->swd_wprotect, 0));
 
     return ESP_LOADER_SUCCESS;
 }
