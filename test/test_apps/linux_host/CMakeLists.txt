@@ -23,5 +23,6 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 add_subdirectory(${FLASHER_DIR} ${CMAKE_BINARY_DIR}/flasher)
 
 find_package(Threads REQUIRED)
+find_package(ZLIB REQUIRED)
 
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE flasher Threads::Threads)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE flasher Threads::Threads ZLIB::ZLIB)

@@ -440,7 +440,7 @@ test_linux_example:
     PORT2: ""
   before_script:
     - apt-get update
-    - apt-get install -y cmake gcc g++ make
+    - apt-get install -y cmake gcc g++ make zlib1g-dev
   script:
     - cmake -S ${APP_DIR} -B ${APP_DIR}/build
     - cmake --build ${APP_DIR}/build
