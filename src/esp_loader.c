@@ -59,6 +59,9 @@ static const char *target_chip_name(target_chip_t chip)
 #define DEFAULT_FLASH_SIZE (2 * 1024 * 1024)
 #define MAX_ROM_FLASH_SIZE (16 * 1024 * 1024)
 #define FLASH_READ_STUB_PACKET_SIZE 4096U
+/* Stub SPI slave->host DMA frame max is SPI_DMA_DESC_MAX_LEN = 0xFFF (4095) bytes.
+ * Use a 4-byte-aligned value that fits: 4092. */
+#define FLASH_READ_STUB_PACKET_SIZE_SPI 4092U
 
 typedef enum {
     SPI_FLASH_READ_ID = 0x9F
@@ -235,7 +238,7 @@ static esp_loader_error_t loader_upload_stub(esp_loader_t *loader, const esp_stu
 esp_loader_error_t esp_loader_connect_with_stub_provider(esp_loader_t *loader,
         esp_loader_connect_args_t *connect_args, esp_loader_stub_provider_t provider, void *ctx)
 {
-    if (loader->_protocol_type != ESP_LOADER_PROTOCOL_SERIAL) {
+    if (loader->_protocol_type != ESP_LOADER_PROTOCOL_SERIAL && loader->_protocol_type != ESP_LOADER_PROTOCOL_SPI) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -324,7 +327,10 @@ static esp_loader_error_t spi_set_data_lengths_8266(esp_loader_t *loader, size_t
 static esp_loader_error_t spi_flash_command(esp_loader_t *loader, spi_flash_cmd_t cmd, void *data_tx, size_t tx_size, void *data_rx, size_t rx_size)
 {
 
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    /* Over the SPI download transport this poking of the target's SPI-flash
+     * controller registers is only reachable through the running stub's
+     * WRITE_REG/READ_REG handlers; the ROM SPI download path cannot service it. */
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -500,7 +506,7 @@ static esp_loader_error_t init_flash_params(esp_loader_t *loader)
 esp_loader_error_t esp_loader_flash_start(esp_loader_t *loader, esp_loader_flash_cfg_t *cfg)
 {
 
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -540,7 +546,7 @@ esp_loader_error_t esp_loader_flash_start(esp_loader_t *loader, esp_loader_flash
 esp_loader_error_t esp_loader_flash_write(esp_loader_t *loader, esp_loader_flash_cfg_t *cfg, const void *payload, uint32_t size)
 {
 
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -583,7 +589,7 @@ static void hexify(const uint8_t raw_md5[16], uint8_t hex_md5_out[32])
 
 esp_loader_error_t esp_loader_flash_finish(esp_loader_t *loader, esp_loader_flash_cfg_t *cfg)
 {
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -609,7 +615,7 @@ esp_loader_error_t esp_loader_flash_finish(esp_loader_t *loader, esp_loader_flas
 esp_loader_error_t esp_loader_flash_deflate_start(esp_loader_t *loader, esp_loader_flash_deflate_cfg_t *cfg)
 {
 
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -642,7 +648,7 @@ esp_loader_error_t esp_loader_flash_deflate_start(esp_loader_t *loader, esp_load
 esp_loader_error_t esp_loader_flash_deflate_write(esp_loader_t *loader, esp_loader_flash_deflate_cfg_t *cfg, void *payload, uint32_t size)
 {
 
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -672,7 +678,7 @@ esp_loader_error_t esp_loader_flash_deflate_finish(esp_loader_t *loader, esp_loa
 {
     (void)cfg;
 
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -687,7 +693,7 @@ esp_loader_error_t esp_loader_flash_deflate_finish(esp_loader_t *loader, esp_loa
 esp_loader_error_t esp_loader_flash_erase(esp_loader_t *loader)
 {
 
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -715,7 +721,7 @@ esp_loader_error_t esp_loader_flash_erase(esp_loader_t *loader)
 esp_loader_error_t esp_loader_flash_erase_region(esp_loader_t *loader, uint32_t offset, uint32_t size)
 {
 
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -776,7 +782,7 @@ esp_loader_error_t esp_loader_get_security_info(esp_loader_t *loader,
         esp_loader_target_security_info_t *security_info)
 {
 
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -838,7 +844,10 @@ static esp_loader_error_t loader_flash_read_stub(esp_loader_t *loader, uint8_t *
     struct MD5Context md5_context;
     MD5Init(&md5_context);
 
-    const uint32_t packet_size = MIN(length, FLASH_READ_STUB_PACKET_SIZE);
+    const uint32_t packet_size = MIN(length,
+                                     loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI
+                                     ? FLASH_READ_STUB_PACKET_SIZE_SPI
+                                     : FLASH_READ_STUB_PACKET_SIZE);
 
     loader->_port->ops->start_timer(loader->_port, DEFAULT_TIMEOUT);
     RETURN_ON_ERROR(loader_flash_read_stub_cmd(loader, address, length, packet_size));
@@ -881,7 +890,7 @@ static esp_loader_error_t loader_flash_read_stub(esp_loader_t *loader, uint8_t *
 esp_loader_error_t esp_loader_flash_read(esp_loader_t *loader, uint8_t *dest, uint32_t address, uint32_t length)
 {
 
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
@@ -1003,7 +1012,7 @@ esp_loader_error_t esp_loader_write_register(esp_loader_t *loader, uint32_t addr
 esp_loader_error_t esp_loader_change_transmission_rate(esp_loader_t *loader, uint32_t transmission_rate)
 {
 
-    if (loader->_target == ESP8266_CHIP || loader->_protocol_type == ESP_LOADER_PROTOCOL_SDIO) {
+    if (loader->_target == ESP8266_CHIP || loader->_protocol_type == ESP_LOADER_PROTOCOL_SDIO || loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
     if (loader->_target == ESP32C2_CHIP) {
@@ -1039,7 +1048,7 @@ esp_loader_error_t esp_loader_flash_verify_known_md5(esp_loader_t *loader,
         const uint8_t *expected_md5)
 {
 
-    if ((loader->_target == ESP8266_CHIP && !loader->_stub_running) || loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI) {
+    if ((loader->_target == ESP8266_CHIP && !loader->_stub_running) || (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running)) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 

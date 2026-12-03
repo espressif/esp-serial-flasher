@@ -95,7 +95,7 @@ For detailed pullup requirements, see [ESP-IDF SD Pullup Documentation](https://
 
 ### Description
 
-SPI (Serial Peripheral Interface) provides high-speed communication for loading applications directly into RAM. Supports both standard SPI and Quad-SPI modes.
+SPI (Serial Peripheral Interface) provides high-speed communication for loading applications into RAM and, after connecting with `esp_loader_connect_with_stub_provider()` and `esp_loader_spi_stub_provider`, for flash operations. Supports both standard SPI and Quad-SPI modes.
 
 ### Connection Pattern
 

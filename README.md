@@ -19,7 +19,7 @@ This library enables you to program Espressif SoCs from various host platforms u
 
 - **UART** - Universal asynchronous communication
 - **USB CDC ACM** - USB virtual serial port
-- **SPI** - Serial Peripheral Interface (RAM download only)
+- **SPI** - Serial Peripheral Interface (RAM download in the ROM bootloader; other features need the SPI stub)
 - **SDIO** - Secure Digital Input/Output (experimental)
 
 > [!NOTE]
@@ -39,15 +39,15 @@ This library enables you to program Espressif SoCs from various host platforms u
 | :-------: | :--: | :-: | :--: | :---------: |
 |  ESP8266  |  ✅  | ❌  |  ❌  |     ❌      |
 |   ESP32   |  ✅  | ❌  |  🚧  |     ❌      |
-| ESP32-S2  |  ✅  | ❌  |  ❌  |     ❌      |
-| ESP32-S3  |  ✅  | ✅  |  ❌  |     ✅      |
+| ESP32-S2  |  ✅  | 🚧  |  ❌  |     ❌      |
+| ESP32-S3  |  ✅  | 🚧  |  ❌  |     ✅      |
 | ESP32-C2  |  ✅  | ✅  |  ❌  |     ❌      |
 | ESP32-C3  |  ✅  | ✅  |  ❌  |     ✅      |
-| ESP32-H2  |  ✅  | ✅  |  ❌  |     ✅      |
+| ESP32-H2  |  ✅  | 🚧  |  ❌  |     ✅      |
 | ESP32-H21 |  ✅  | 🚧  |  ❌  |     ✅      |
 | ESP32-C6  |  ✅  | ❌  |  ✅  |     ✅      |
 | ESP32-C5  |  ✅  | ❌  |  ✅  |     ✅      |
-| ESP32-P4  |  ✅  | 🚧  |  ❌  |     ✅      |
+| ESP32-P4  |  ✅  | ✅  |  ❌  |     ✅      |
 | ESP32-C61 |  ✅  | ❌  |  ✅  |     ✅      |
 | ESP32-S31 |  ✅  | ❌  |  ❌  |     ✅      |
 | ESP32-H4  |  ✅  | 🚧  |  ❌  |     ✅      |
@@ -59,26 +59,28 @@ This library enables you to program Espressif SoCs from various host platforms u
 |             Feature              | UART | USB CDC ACM | SPI | SDIO |
 | :------------------------------: | :--: | :---------: | :-: | :--: |
 |     Connect (ROM bootloader)     |  ✅  |     ✅      | ✅  |  ✅  |
-|        Connect with stub         |  ✅  |     ✅      | ❌  |  ✅  |
+|        Connect with stub         |  ✅  |     ✅      | ✅  |  ✅  |
 |       Secure Download Mode       |  ✅  |     ✅      | ❌  |  ❌  |
-|           Flash write            |  ✅  |     ✅      | ❌  |  ✅  |
-| Compressed flash write (deflate) |  🔶  |     🔶      | ❌  |  ✅  |
-|        Flash read (fast)         |  🔶  |     🔶      | ❌  |  ✅  |
+|           Flash write            |  ✅  |     ✅      | 🔶  |  ✅  |
+| Compressed flash write (deflate) |  🔶  |     🔶      | 🔶  |  ✅  |
+|        Flash read (fast)         |  🔶  |     🔶      | 🔶  |  ✅  |
 |        Flash read (slow)         |  ✅  |     ✅      | ❌  |  ❌  |
-|        Flash erase (chip)        |  ✅  |     ✅      | ❌  |  ✅  |
-|       Flash erase (region)       |  ✅  |     ✅      | ❌  |  ✅  |
-|         Flash MD5 verify         |  ✅  |     ✅      | ❌  |  ✅  |
+|        Flash erase (chip)        |  ✅  |     ✅      | 🔶  |  ✅  |
+|       Flash erase (region)       |  ✅  |     ✅      | 🔶  |  ✅  |
+|         Flash MD5 verify         |  ✅  |     ✅      | 🔶  |  ✅  |
 |           RAM download           |  ✅  |     ✅      | ✅  |  ✅  |
-|        Get security info         |  ✅  |     ✅      | ❌  |  ✅  |
+|        Get security info         |  ✅  |     ✅      | 🔶  |  ✅  |
 |     Change baud / clock rate     |  ✅  |     ✅      | ❌  |  ❌  |
-|              eFuse               |  ✅  |     ✅      | ❌  |  ✅  |
+|              eFuse               |  ✅  |     ✅      | ✅  |  ✅  |
 
-**Legend**: ✅ Supported | ❌ Not supported | 🔶 Requires connecting with stub (`esp_loader_connect_with_stub()`)
+**Legend**: ✅ Supported | ❌ Not supported | 🔶 Requires connecting with stub (`esp_loader_connect_with_stub()`; over SPI `esp_loader_connect_with_stub_provider()` with `esp_loader_spi_stub_provider`, see below)
 
 eFuse read and burn are supported on all target devices above except ESP8266. See the [eFuse Guide](docs/efuse.md) for the per-chip capability matrix and the staged-write model.
 
 > [!TIP]
 > Connecting with stub (`esp_loader_connect_with_stub()`) is recommended over the plain ROM bootloader connection when flash size on the host is not a limiting constraint. The stub unlocks faster flashing speeds (higher baud rates), flash sizes larger than 2 MB, compressed writes (deflate), and fast flash read. SDIO connects through the stub automatically. All supported chips now have a bundled stub. See [Flash Size Footprint](#flash-size-footprint) for the flash overhead introduced by the bundled stubs.
+>
+> Over SPI, `esp_loader_connect_with_stub()` is not supported. Connect with `esp_loader_connect_with_stub_provider()` and the public `esp_loader_spi_stub_provider` from `esp_loader_stubs.h` instead, which selects a bundled stub built with SPI transport support.
 
 ### Public API
 
@@ -283,7 +285,6 @@ The following limitations are currently known:
 
 - Binary image size must be known before flashing
 - ESP8266 targets do not support the MD5 verify command without stub; set `skip_verify = true` in `esp_loader_flash_cfg_t` for ESP8266 targets
-- SPI interface only supports RAM download operations
 - SDIO interface is experimental with limited platform support
 - Only one target can be flashed at a time
 

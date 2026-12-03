@@ -44,11 +44,11 @@ esp_loader_init_serial(&loader, &port.port);   // UART, USB CDC-ACM, …
 
 All init functions accept an `esp_loader_port_t *` (the embedded base of a caller-owned port struct):
 
-| Init function              | Interface   | Notes                                          |
-| -------------------------- | ----------- | ---------------------------------------------- |
-| `esp_loader_init_serial()` | Serial SLIP | UART, USB CDC-ACM, Linux tty; full feature set |
-| `esp_loader_init_spi()`    | SPI         | RAM download only                              |
-| `esp_loader_init_sdio()`   | SDIO        | Experimental; uses bundled C5/C6/C61 stubs     |
+| Init function              | Interface   | Notes                                                                   |
+| -------------------------- | ----------- | ----------------------------------------------------------------------- |
+| `esp_loader_init_serial()` | Serial SLIP | UART, USB CDC-ACM, Linux tty; full feature set                          |
+| `esp_loader_init_spi()`    | SPI         | RAM download in ROM; other features need `esp_loader_spi_stub_provider` |
+| `esp_loader_init_sdio()`   | SDIO        | Experimental; uses bundled C5/C6/C61 stubs                              |
 
 Functions not supported by a given protocol return `ESP_LOADER_ERROR_UNSUPPORTED_FUNC`.
 
@@ -66,7 +66,7 @@ For ESP-IDF builds, you choose which port implementations to compile into the li
 
 - **Type**: Kconfig (`bool`)
 - **Default**: Disabled
-- **Description**: Compile the ESP32 SPI port (`esp32_spi_port.c`). Exposes `esp32_spi_ops`. Only supports RAM download operations.
+- **Description**: Compile the ESP32 SPI port (`esp32_spi_port.c`). Exposes `esp32_spi_ops`. The ROM bootloader path supports RAM download; flash and register features require connecting with `esp_loader_connect_with_stub_provider()` and `esp_loader_spi_stub_provider`.
 
 #### `CONFIG_SERIAL_FLASHER_PORT_SDIO`
 
