@@ -27,9 +27,13 @@ typedef enum {
     ESP_LOADER_ERROR_EFUSE_BLOCK_IN_USE, /*!< eFuse block cannot receive the write: already
                                               written with different content, write/read
                                               protected, or its KEY_PURPOSE is already set */
-    ESP_LOADER_ERROR_EFUSE_BURN_FAILED /*!< eFuse programming was attempted but the chip
-                                            reported an error or failed read-back
-                                            verification; fuses may be partially burned */
+    ESP_LOADER_ERROR_EFUSE_BURN_FAILED, /*!< eFuse programming was attempted but the chip
+                                             reported an error or failed read-back
+                                             verification; fuses may be partially burned */
+    ESP_LOADER_ERROR_FLASH_ENCRYPTION_DISABLED,   /*!< Encrypted write, but flash encryption is off */
+    ESP_LOADER_ERROR_FLASH_ENCRYPTION_KEY,        /*!< Encrypted write, but no usable flash encryption key */
+    ESP_LOADER_ERROR_ENCRYPTED_DOWNLOAD_DISABLED, /*!< Encrypted write, but disabled by eFuse (Release mode) */
+    ESP_LOADER_ERROR_FLASH_AREA_PROTECTED         /*!< Write or erase touches flash that cannot be written again */
 } esp_loader_error_t;
 
 #ifdef __cplusplus

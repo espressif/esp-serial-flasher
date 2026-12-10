@@ -8,6 +8,7 @@
 #include "esp_loader.h"
 #include "esp_loader_protocol.h"
 #include "esp_targets.h"
+#include "esp_loader_security.h"
 #include "md5_hash.h"
 #include "loader_log.h"
 #include <string.h>
@@ -145,7 +146,7 @@ static esp_loader_error_t loader_ensure_spi_attached(esp_loader_t *loader)
 
     if (loader->_target == ESP8266_CHIP) {
         uint32_t sequence_number = 0;
-        RETURN_ON_ERROR(loader_flash_begin_cmd(loader, &sequence_number, 0, 0, 0, 0, false));
+        RETURN_ON_ERROR(loader_flash_begin_cmd(loader, &sequence_number, 0, 0, 0, 0, false, false));
     } else {
         uint32_t spi_config;
         RETURN_ON_ERROR(loader_read_spi_config(loader, loader->_target, &spi_config));
@@ -158,6 +159,8 @@ static esp_loader_error_t loader_ensure_spi_attached(esp_loader_t *loader)
 
 esp_loader_error_t esp_loader_connect(esp_loader_t *loader, esp_loader_connect_args_t *connect_args)
 {
+    loader->_security_state_valid = false;
+
     loader->_port->ops->enter_bootloader(loader->_port);
 
     RETURN_ON_ERROR(loader->_protocol->initialize_conn(loader, connect_args));
@@ -249,6 +252,7 @@ esp_loader_error_t esp_loader_connect_with_stub_provider(esp_loader_t *loader,
     loader->_target_flash_size = 0;
     loader->_spi_attached = false;
     loader->_stub_running = false;
+    loader->_security_state_valid = false;
 
     loader->_port->ops->enter_bootloader(loader->_port);
 
@@ -280,6 +284,7 @@ esp_loader_error_t esp_loader_connect_secure_download_mode(esp_loader_t *loader,
     }
 
     loader->_target_flash_size = flash_size;
+    loader->_security_state_valid = false;
 
     loader->_port->ops->enter_bootloader(loader->_port);
 
@@ -503,17 +508,10 @@ static esp_loader_error_t init_flash_params(esp_loader_t *loader)
     return ESP_LOADER_SUCCESS;
 }
 
-esp_loader_error_t esp_loader_flash_start(esp_loader_t *loader, esp_loader_flash_cfg_t *cfg)
+/* esp_loader_flash_start() without the security checks, which the erase paths make
+ * themselves: without the stub they erase through flash-begin. */
+static esp_loader_error_t flash_start(esp_loader_t *loader, esp_loader_flash_cfg_t *cfg)
 {
-
-    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
-        return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
-    }
-
-    if (cfg->offset % 4 != 0 || cfg->image_size % 4 != 0) {
-        return ESP_LOADER_ERROR_INVALID_PARAM;
-    }
-
     /* ROM bootloader uses 24-bit SPI addressing — addresses >= 16 MB silently
      * wrap around to 0. Reject such writes early to prevent silent corruption. */
     if (!loader->_stub_running && cfg->offset >= MAX_ROM_FLASH_SIZE) {
@@ -528,18 +526,44 @@ esp_loader_error_t esp_loader_flash_start(esp_loader_t *loader, esp_loader_flash
         return ESP_LOADER_ERROR_IMAGE_SIZE;
     }
 
-    if (!cfg->skip_verify) {
+    /* An encrypted write leaves ciphertext in flash, which the plaintext MD5 cannot match */
+    if (!cfg->skip_verify && !cfg->encrypt) {
         if (loader->_target == ESP8266_CHIP && !loader->_stub_running) {
             return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
         }
         init_md5(cfg);
     }
 
-    bool encryption_in_cmd = encryption_in_begin_flash_cmd(loader->_target) && !loader->_stub_running;
+    /* The stub always takes the "encrypted" word; the ROM only from ESP32-S2 on */
+    const bool encryption_field = cfg->encrypt || (encryption_in_begin_flash_cmd(loader->_target) && !loader->_stub_running);
     const uint32_t blocks_to_write = (cfg->image_size + cfg->block_size - 1) / cfg->block_size;
     const uint32_t erase_size = calc_erase_size(loader->_target, loader->_stub_running, cfg->offset, cfg->image_size);
     loader->_port->ops->start_timer(loader->_port, timeout_per_mb(erase_size, ERASE_FLASH_TIMEOUT_PER_MB));
-    return loader_flash_begin_cmd(loader, &cfg->_state._sequence_number, cfg->offset, erase_size, cfg->block_size, blocks_to_write, encryption_in_cmd);
+    return loader_flash_begin_cmd(loader, &cfg->_state._sequence_number, cfg->offset, erase_size, cfg->block_size,
+                                  blocks_to_write, encryption_field, cfg->encrypt);
+}
+
+esp_loader_error_t esp_loader_flash_start(esp_loader_t *loader, esp_loader_flash_cfg_t *cfg)
+{
+
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
+        return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
+    }
+
+    if (cfg->offset % 4 != 0 || cfg->image_size % 4 != 0) {
+        return ESP_LOADER_ERROR_INVALID_PARAM;
+    }
+
+    RETURN_ON_ERROR(security_check_write(loader, cfg->offset, cfg->image_size, cfg->encrypt, false));
+    /* Checked here, not in esp_loader_flash_write(): by then the region is erased */
+    if (cfg->encrypt && cfg->block_size % security_encrypted_write_alignment(loader->_target) != 0) {
+        return ESP_LOADER_ERROR_INVALID_PARAM;
+    }
+    if (cfg->encrypt && !cfg->skip_verify) {
+        LOADER_LOGI(loader, "Encrypted write: MD5 verification skipped, flash holds ciphertext");
+    }
+
+    return flash_start(loader, cfg);
 }
 
 
@@ -554,7 +578,11 @@ esp_loader_error_t esp_loader_flash_write(esp_loader_t *loader, esp_loader_flash
         return ESP_LOADER_ERROR_INVALID_PARAM;
     }
 
-    if (!cfg->skip_verify) {
+    if (cfg->encrypt && size % security_encrypted_write_alignment(loader->_target) != 0) {
+        return ESP_LOADER_ERROR_INVALID_PARAM;
+    }
+
+    if (!cfg->skip_verify && !cfg->encrypt) {
         md5_update(cfg, payload, size);
     }
 
@@ -593,7 +621,7 @@ esp_loader_error_t esp_loader_flash_finish(esp_loader_t *loader, esp_loader_flas
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
-    if (!cfg->skip_verify) {
+    if (!cfg->skip_verify && !cfg->encrypt) {
         uint8_t raw_md5[16] = {0};
         uint8_t hex_md5[MAX(MD5_SIZE_ROM, MD5_SIZE_STUB) + 1] = {0};
         md5_final(cfg, raw_md5);
@@ -627,6 +655,8 @@ esp_loader_error_t esp_loader_flash_deflate_start(esp_loader_t *loader, esp_load
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
+    RETURN_ON_ERROR(security_check_write(loader, cfg->offset, cfg->image_size, cfg->encrypt, true));
+
     LOADER_LOGI(loader,
                 "Compressed flash write start - offset: 0x%08" PRIx32 "  size: %" PRIu32 " bytes  compressed: %" PRIu32 " bytes",
                 cfg->offset, cfg->image_size, cfg->compressed_size);
@@ -636,12 +666,13 @@ esp_loader_error_t esp_loader_flash_deflate_start(esp_loader_t *loader, esp_load
         return ESP_LOADER_ERROR_IMAGE_SIZE;
     }
 
-    bool encryption_in_cmd = encryption_in_begin_flash_cmd(loader->_target) && !loader->_stub_running;
+    const bool encryption_field = cfg->encrypt || (encryption_in_begin_flash_cmd(loader->_target) && !loader->_stub_running);
     const uint32_t erase_size = calc_erase_size(loader->_target, loader->_stub_running, cfg->offset, cfg->image_size);
     const uint32_t blocks_to_write = (cfg->compressed_size + cfg->block_size - 1) / cfg->block_size;
 
     loader->_port->ops->start_timer(loader->_port, timeout_per_mb(erase_size, ERASE_FLASH_TIMEOUT_PER_MB));
-    return loader_flash_deflate_begin_cmd(loader, &cfg->_state._sequence_number, cfg->offset, erase_size, cfg->block_size, blocks_to_write, encryption_in_cmd);
+    return loader_flash_deflate_begin_cmd(loader, &cfg->_state._sequence_number, cfg->offset, erase_size, cfg->block_size,
+                                          blocks_to_write, encryption_field, cfg->encrypt);
 }
 
 
@@ -697,6 +728,9 @@ esp_loader_error_t esp_loader_flash_erase(esp_loader_t *loader)
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
 
+    /* The whole chip: every protected area */
+    RETURN_ON_ERROR(security_check_erase(loader, 0, UINT32_MAX));
+
     LOADER_LOGI(loader, "Flash erase start");
 
     if (loader->_stub_running) {
@@ -713,7 +747,7 @@ esp_loader_error_t esp_loader_flash_erase(esp_loader_t *loader)
             .block_size = ROM_FLASH_BLOCK_SIZE,
             .skip_verify = true,
         };
-        RETURN_ON_ERROR(esp_loader_flash_start(loader, &cfg));
+        RETURN_ON_ERROR(flash_start(loader, &cfg));
     }
     return ESP_LOADER_SUCCESS;
 }
@@ -728,6 +762,8 @@ esp_loader_error_t esp_loader_flash_erase_region(esp_loader_t *loader, uint32_t 
     if (offset % FLASH_SECTOR_SIZE != 0 || size % FLASH_SECTOR_SIZE != 0) {
         return ESP_LOADER_ERROR_INVALID_PARAM;
     }
+
+    RETURN_ON_ERROR(security_check_erase(loader, offset, size));
 
     LOADER_LOGI(loader, "Flash erase region start - offset: 0x%08" PRIx32 "  size: %" PRIu32 " bytes",
                 offset, size);
@@ -749,20 +785,9 @@ esp_loader_error_t esp_loader_flash_erase_region(esp_loader_t *loader, uint32_t 
             .block_size = ROM_FLASH_BLOCK_SIZE,
             .skip_verify = true,
         };
-        RETURN_ON_ERROR(esp_loader_flash_start(loader, &cfg));
+        RETURN_ON_ERROR(flash_start(loader, &cfg));
     }
     return ESP_LOADER_SUCCESS;
-}
-
-static uint32_t byte_popcnt(uint8_t byte)
-{
-    uint32_t cnt = 0;
-    for (uint32_t bit = 0; bit < 8; bit++) {
-        cnt += byte & 0x01;
-        byte >>= 1;
-    }
-
-    return cnt;
 }
 
 esp_loader_error_t esp_loader_get_chip_revision(esp_loader_t *loader, uint16_t *revision)
@@ -792,10 +817,20 @@ esp_loader_error_t esp_loader_get_security_info(esp_loader_t *loader,
     uint32_t response_received_size = 0;
     RETURN_ON_ERROR(loader_get_security_info_cmd(loader, &resp, &response_received_size));
 
+    /* ESP32-S2 has no chip_id and eco_version. Its ROM, like every ROM but ESP8266's, sends
+     * two reserved bytes after the status, and the response parser takes the last two bytes
+     * as the status. A full response is cut to fit and loses them, the shorter ESP32-S2 one
+     * keeps them: its real status then follows the data and is checked here. */
+    const uint32_t esp32s2_size = sizeof(get_security_info_response_data_t) - 8;
+    const uint8_t *resp_bytes = (const uint8_t *)&resp;
     if (response_received_size == sizeof(get_security_info_response_data_t)) {
         security_info->target_chip = target_from_chip_id(resp.chip_id);
         security_info->eco_version = resp.eco_version;
-    } else if (response_received_size == sizeof(get_security_info_response_data_t) - 8) {
+    } else if (response_received_size == esp32s2_size ||
+               response_received_size == esp32s2_size + sizeof(response_status_t)) {
+        if (response_received_size > esp32s2_size && resp_bytes[esp32s2_size] != STATUS_SUCCESS) {
+            return ESP_LOADER_ERROR_INVALID_RESPONSE;
+        }
         security_info->target_chip = ESP32S2_CHIP;
         security_info->eco_version = 0;
     } else {
@@ -820,16 +855,16 @@ esp_loader_error_t esp_loader_get_security_info(esp_loader_t *loader,
         (resp.flags & GET_SECURITY_INFO_HARD_DIS_JTAG) != 0;
     security_info->usb_disabled = (resp.flags & GET_SECURITY_INFO_DIS_USB) != 0;
 
-    uint32_t key_purposes_bit_cnt = 0;
-    for (size_t byte = 0; byte < sizeof(resp.key_purposes); byte++) {
-        key_purposes_bit_cnt += byte_popcnt(resp.key_purposes[byte]);
-    }
-    security_info->flash_encryption_enabled = key_purposes_bit_cnt % 2;
+    security_info->flash_crypt_cnt = resp.flash_crypt_cnt;
+    security_info->flash_encryption_enabled = security_crypt_cnt_enabled(resp.flash_crypt_cnt);
+    memcpy(security_info->key_purposes, resp.key_purposes, sizeof(security_info->key_purposes));
 
     security_info->dcache_in_uart_download_disabled =
         (resp.flags & GET_SECURITY_INFO_DIS_DOWNLOAD_DCACHE) != 0;
     security_info->icache_in_uart_download_disabled =
         (resp.flags & GET_SECURITY_INFO_DIS_DOWNLOAD_ICACHE) != 0;
+    security_info->sdc_enabled = (resp.flags & GET_SECURITY_INFO_SDC_EN) != 0;
+    security_info->sdc_use_nonce = (resp.flags & GET_SECURITY_INFO_SDC_USE_NONCE) != 0;
 
     return ESP_LOADER_SUCCESS;
 }
@@ -1085,5 +1120,6 @@ void esp_loader_reset_target(esp_loader_t *loader)
 {
     loader->_stub_running = false;
     loader->_spi_attached = false;
+    loader->_security_state_valid = false;
     loader->_port->ops->reset_target(loader->_port);
 }

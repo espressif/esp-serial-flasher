@@ -98,28 +98,29 @@ esp_loader_error_t loader_flash_begin_cmd(esp_loader_t *loader,
         uint32_t erase_size,
         uint32_t block_size,
         uint32_t blocks_to_write,
-        bool encryption)
+        bool encryption_field,
+        bool encrypt)
 {
 
     flash_begin_command_t flash_begin_cmd = {
         .common = {
             .direction = WRITE_DIRECTION,
             .command = FLASH_BEGIN,
-            .size = CMD_SIZE(flash_begin_cmd) - (encryption ? 0 : sizeof(uint32_t)),
+            .size = CMD_SIZE(flash_begin_cmd) - (encryption_field ? 0 : sizeof(uint32_t)),
             .checksum = 0
         },
         .erase_size = erase_size,
         .packet_count = blocks_to_write,
         .packet_size = block_size,
         .offset = offset,
-        .encrypted = 0
+        .encrypted = encrypt ? 1 : 0
     };
 
     *seq_num = 0;
 
     const send_cmd_config cmd_config = {
         .cmd = &flash_begin_cmd,
-        .cmd_size = sizeof(flash_begin_cmd) - (encryption ? 0 : sizeof(uint32_t)),
+        .cmd_size = sizeof(flash_begin_cmd) - (encryption_field ? 0 : sizeof(uint32_t)),
     };
 
     return loader->_protocol->send_cmd(loader, &cmd_config);
@@ -178,28 +179,29 @@ esp_loader_error_t loader_flash_deflate_begin_cmd(esp_loader_t *loader,
         uint32_t erase_size,
         uint32_t block_size,
         uint32_t blocks_to_write,
-        bool encryption)
+        bool encryption_field,
+        bool encrypt)
 {
 
     flash_begin_command_t flash_begin_cmd = {
         .common = {
             .direction = WRITE_DIRECTION,
             .command = FLASH_DEFL_BEGIN,
-            .size = CMD_SIZE(flash_begin_cmd) - (encryption ? 0 : sizeof(uint32_t)),
+            .size = CMD_SIZE(flash_begin_cmd) - (encryption_field ? 0 : sizeof(uint32_t)),
             .checksum = 0
         },
         .erase_size = erase_size,
         .packet_count = blocks_to_write,
         .packet_size = block_size,
         .offset = offset,
-        .encrypted = 0
+        .encrypted = encrypt ? 1 : 0
     };
 
     *seq_num = 0;
 
     const send_cmd_config cmd_config = {
         .cmd = &flash_begin_cmd,
-        .cmd_size = sizeof(flash_begin_cmd) - (encryption ? 0 : sizeof(uint32_t)),
+        .cmd_size = sizeof(flash_begin_cmd) - (encryption_field ? 0 : sizeof(uint32_t)),
     };
 
     return loader->_protocol->send_cmd(loader, &cmd_config);

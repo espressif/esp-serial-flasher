@@ -30,19 +30,19 @@ static inline void loader_log_dispatch(esp_loader_t *loader,
 #if SERIAL_FLASHER_LOG_LEVEL >= ESP_LOADER_LOG_ERROR
 #  define LOADER_LOGE(loader, ...) loader_log_dispatch(loader, ESP_LOADER_LOG_ERROR, __VA_ARGS__)
 #else
-#  define LOADER_LOGE(loader, ...) do {} while (0)
+#  define LOADER_LOGE(loader, ...) ((void)(loader))
 #endif
 
 #if SERIAL_FLASHER_LOG_LEVEL >= ESP_LOADER_LOG_WARN
 #  define LOADER_LOGW(loader, ...) loader_log_dispatch(loader, ESP_LOADER_LOG_WARN, __VA_ARGS__)
 #else
-#  define LOADER_LOGW(loader, ...) do {} while (0)
+#  define LOADER_LOGW(loader, ...) ((void)(loader))
 #endif
 
 #if SERIAL_FLASHER_LOG_LEVEL >= ESP_LOADER_LOG_INFO
 #  define LOADER_LOGI(loader, ...) loader_log_dispatch(loader, ESP_LOADER_LOG_INFO, __VA_ARGS__)
 #else
-#  define LOADER_LOGI(loader, ...) do {} while (0)
+#  define LOADER_LOGI(loader, ...) ((void)(loader))
 #endif
 
 #if SERIAL_FLASHER_LOG_LEVEL >= ESP_LOADER_LOG_DEBUG
@@ -50,6 +50,6 @@ static inline void loader_log_dispatch(esp_loader_t *loader,
 #  define LOADER_LOG_HEX(loader, label, data, size) \
        LOADER_LOG_HEX_(loader, ESP_LOADER_LOG_DEBUG, label, data, size)
 #else
-#  define LOADER_LOGD(loader, ...) do {} while (0)
+#  define LOADER_LOGD(loader, ...) ((void)(loader))
 #  define LOADER_LOG_HEX(loader, label, data, size) do {} while (0)
 #endif

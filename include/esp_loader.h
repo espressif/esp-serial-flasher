@@ -108,7 +108,29 @@ typedef struct {
     bool flash_encryption_enabled;
     bool dcache_in_uart_download_disabled;
     bool icache_in_uart_download_disabled;
+    bool sdc_enabled;             // Secure Debug Controller enabled; ESP32-S31 only
+    bool sdc_use_nonce;           // Secure Debug Controller uses a nonce; ESP32-S31 only
+    uint8_t flash_crypt_cnt;      // Flash encryption counter eFuse; enabled when an odd number of bits is set
+    uint8_t key_purposes[7];      // KEY_PURPOSE of eFuse key blocks; all zero on ESP32-C2
 } esp_loader_target_security_info_t;
+
+/**
+ * @brief The target's security state, the same on every chip. See esp_loader_get_security_state().
+ */
+typedef struct {
+    bool flash_encryption;            /*!< Flash encryption enabled */
+    bool secure_boot_v1;              /*!< ESP32 Secure Boot V1: the bootloader digest uses an on-chip key,
+                                           so flash 0x0-0x8000 cannot be written */
+    bool secure_boot_v2;              /*!< Secure Boot V2: only signed images boot; a signed bootloader
+                                           can still be written */
+    bool secure_download_mode;        /*!< Secure download mode: eFuses cannot be read, so
+                                           encrypted_download_disabled reads false and
+                                           key_manager_flash_key is assumed where the chip has it */
+    bool encrypted_download_disabled; /*!< Release mode: the target won't encrypt in download mode.
+                                           Only read with flash_encryption */
+    bool key_manager_flash_key;       /*!< Flash encryption key from the Key Manager: flash 0x0-0x2000
+                                           cannot be written. Only read with flash_encryption */
+} esp_loader_security_state_t;
 
 /**
  * @brief Connection arguments
@@ -137,6 +159,7 @@ typedef struct {
     uint32_t block_size;  /*!< Size of each block passed to esp_loader_flash_write(). */
     bool     skip_verify; /*!< When true, MD5 accumulation and verification in esp_loader_flash_finish() are skipped.
                                *   Defaults to false (i.e. verification is enabled by default). */
+    bool     encrypt;     /*!< Target encrypts the data, MD5 is skipped. 16-byte aligned (32 on ESP32) */
     struct {
         uint32_t          _sequence_number;
         struct MD5Context _md5_context;
@@ -155,6 +178,7 @@ typedef struct {
     uint32_t image_size;       /*!< Size of the uncompressed image in bytes. */
     uint32_t compressed_size;  /*!< Size of the compressed data in bytes. */
     uint32_t block_size;       /*!< Size of each compressed block. */
+    bool     encrypt;          /*!< Target encrypts the decompressed data; needs the stub. 16-byte aligned (32 on ESP32) */
     struct {
         uint32_t _sequence_number;
     } _state;
@@ -204,6 +228,9 @@ typedef struct esp_loader {
     uint32_t  _target_flash_size;
     bool      _stub_running;
     bool      _spi_attached;
+    bool      _security_state_valid;
+    esp_loader_security_state_t _security_state;
+    bool      _flash_key_missing;
     union {
         struct {
             uint32_t sip_seq_tx;
@@ -405,6 +432,12 @@ esp_loader_error_t esp_loader_connect_secure_download_mode(esp_loader_t *loader,
   *        causes the flash-end command to never be sent and, when @p cfg->skip_verify is @c false,
   *        silently skips MD5 verification.
   *
+  * @note  With @p cfg->encrypt, refused when the target cannot encrypt (see the return values).
+  *        In secure download mode the target itself refuses it in Release mode
+  *        (ESP_LOADER_ERROR_INVALID_RESPONSE).
+  *
+  * @note  Without @p cfg->encrypt on a flash-encrypted target, the data must already be encrypted.
+  *
   * @param loader[in]  Pointer to initialized loader context.
   * @param cfg[in,out] Flash operation context. Caller fills offset, image_size and block_size
   *                    before calling. The _state sub-struct is initialized by this function
@@ -414,6 +447,14 @@ esp_loader_error_t esp_loader_connect_secure_download_mode(esp_loader_t *loader,
   *     - ESP_LOADER_SUCCESS Success
   *     - ESP_LOADER_ERROR_TIMEOUT Timeout
   *     - ESP_LOADER_ERROR_INVALID_RESPONSE Internal error
+  *     - ESP_LOADER_ERROR_INVALID_PARAM offset or image_size not 4-byte aligned, or misaligned
+  *       encrypted write (offset, image_size or block_size)
+  *     - ESP_LOADER_ERROR_UNSUPPORTED_FUNC Without the stub: SPI, offset of 16 MB or more, or MD5
+  *       verification on ESP8266; or encrypted write not supported on this target
+  *     - ESP_LOADER_ERROR_FLASH_ENCRYPTION_DISABLED Encrypted write, flash encryption not enabled
+  *     - ESP_LOADER_ERROR_FLASH_ENCRYPTION_KEY Encrypted write, no usable flash encryption key
+  *     - ESP_LOADER_ERROR_ENCRYPTED_DOWNLOAD_DISABLED Encrypted write disabled by eFuse
+  *     - ESP_LOADER_ERROR_FLASH_AREA_PROTECTED Write touches a protected flash area
   */
 esp_loader_error_t esp_loader_flash_start(esp_loader_t *loader, esp_loader_flash_cfg_t *cfg);
 
@@ -423,12 +464,14 @@ esp_loader_error_t esp_loader_flash_start(esp_loader_t *loader, esp_loader_flash
   * @param loader[in,out]  Pointer to initialized loader context.
   * @param cfg[in,out]     Flash operation context initialized by esp_loader_flash_start().
   * @param payload[in]     Data to be flashed into target's memory.
-  * @param size[in]        Size of payload in bytes.
+  * @param size[in]        Size of payload in bytes. For an encrypted write, must be 16-byte
+  *                        aligned (32-byte on ESP32).
   *
   * @return
   *     - ESP_LOADER_SUCCESS Success
   *     - ESP_LOADER_ERROR_TIMEOUT Timeout
   *     - ESP_LOADER_ERROR_INVALID_RESPONSE Internal error
+  *     - ESP_LOADER_ERROR_INVALID_PARAM Payload larger than block_size, or misaligned encrypted write
   */
 esp_loader_error_t esp_loader_flash_write(esp_loader_t *loader, esp_loader_flash_cfg_t *cfg, const void *payload, uint32_t size);
 
@@ -461,6 +504,9 @@ esp_loader_error_t esp_loader_flash_finish(esp_loader_t *loader, esp_loader_flas
   *        esp_loader_flash_verify_known_md5() after flashing to verify the uncompressed
   *        content.
   *
+  * @note  @p cfg->encrypt needs the stub; the security checks are the same as for
+  *        esp_loader_flash_start().
+  *
   * @param loader[in]  Pointer to initialized loader context.
   * @param cfg[in,out] Compressed flash operation context. Caller fills offset, image_size,
   *                    compressed_size and block_size before calling. The _state sub-struct
@@ -469,7 +515,13 @@ esp_loader_error_t esp_loader_flash_finish(esp_loader_t *loader, esp_loader_flas
   * @return
   *     - ESP_LOADER_SUCCESS Success
   *     - ESP_LOADER_ERROR_TIMEOUT Timeout
-  *     - ESP_LOADER_ERROR_UNSUPPORTED_FUNC Not supported by the protocol
+  *     - ESP_LOADER_ERROR_UNSUPPORTED_FUNC Not supported by the protocol, or encrypted write
+  *       without the stub or on ESP8266
+  *     - ESP_LOADER_ERROR_INVALID_PARAM Misaligned encrypted write
+  *     - ESP_LOADER_ERROR_FLASH_ENCRYPTION_DISABLED Encrypted write, flash encryption not enabled
+  *     - ESP_LOADER_ERROR_FLASH_ENCRYPTION_KEY Encrypted write, no usable flash encryption key
+  *     - ESP_LOADER_ERROR_ENCRYPTED_DOWNLOAD_DISABLED Encrypted write disabled by eFuse
+  *     - ESP_LOADER_ERROR_FLASH_AREA_PROTECTED Write touches a protected flash area
   */
 esp_loader_error_t esp_loader_flash_deflate_start(esp_loader_t *loader, esp_loader_flash_deflate_cfg_t *cfg);
 
@@ -531,17 +583,23 @@ esp_loader_error_t esp_loader_flash_read(esp_loader_t *loader, uint8_t *buf, uin
 /**
   * @brief Erase the whole flash chip
   *
+  * @note  Refused with a protected flash area (see esp_loader_flash_erase_region()).
+  *
   * @param loader[in] Pointer to initialized loader context.
   *
   * @return
   *     - ESP_LOADER_SUCCESS Success
   *     - ESP_LOADER_ERROR_TIMEOUT Timeout
   *     - ESP_LOADER_ERROR_INVALID_RESPONSE Internal error
+  *     - ESP_LOADER_ERROR_FLASH_AREA_PROTECTED The flash holds a protected area
   */
 esp_loader_error_t esp_loader_flash_erase(esp_loader_t *loader);
 
 /**
   * @brief Erase a region of the flash
+  *
+  * @note  Refused when touching 0x0-0x2000 with a Key Manager flash key, or 0x0-0x8000 on
+  *        ESP32 with Secure Boot V1.
   *
   * @param loader[in]  Pointer to initialized loader context.
   * @param offset[in]  The offset of the region to erase (must be 4096 byte aligned)
@@ -551,8 +609,30 @@ esp_loader_error_t esp_loader_flash_erase(esp_loader_t *loader);
   *     - ESP_LOADER_SUCCESS Success
   *     - ESP_LOADER_ERROR_TIMEOUT Timeout
   *     - ESP_LOADER_ERROR_INVALID_RESPONSE Internal error
+  *     - ESP_LOADER_ERROR_FLASH_AREA_PROTECTED Region touches a protected flash area
   */
 esp_loader_error_t esp_loader_flash_erase_region(esp_loader_t *loader, uint32_t offset, uint32_t size);
+
+/**
+  * @brief Get the target's security state
+  *
+  * The flash write and erase functions check against the same value. Unlike
+  * esp_loader_get_security_info(), it is the same on every chip, including ESP32.
+  *
+  * @note  Read from the target on the first call after connect, esp_loader_reset_target()
+  *        or esp_loader_efuse_commit(), and kept in the loader after that.
+  *
+  * @param loader[in] Pointer to initialized loader context.
+  * @param state[out] The target's security state.
+  *
+  * @return
+  *     - ESP_LOADER_SUCCESS Success
+  *     - ESP_LOADER_ERROR_TIMEOUT Timeout
+  *     - ESP_LOADER_ERROR_INVALID_RESPONSE Internal error
+  *     - ESP_LOADER_ERROR_UNSUPPORTED_FUNC Not supported by the protocol
+  */
+esp_loader_error_t esp_loader_get_security_state(esp_loader_t *loader,
+        esp_loader_security_state_t *state);
 
 /**
   * @brief Get the security info of the target chip
