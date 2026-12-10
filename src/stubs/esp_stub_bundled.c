@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-// auto-generated from esp-flasher-stub v2.0.0
-// Source: https://github.com/espressif/esp-flasher-stub/releases/tag/v2.0.0
+// auto-generated from esp-flasher-stub v2.1.0
+// Source: https://github.com/espressif/esp-flasher-stub/releases/tag/v2.1.0
 
 #include "esp_loader_stubs.h"
 #include "esp_targets.h"
@@ -12,7 +12,9 @@ extern const esp_stub_t esp_stub_esp32s2_spi;
 extern const esp_stub_t esp_stub_esp32c3_spi;
 extern const esp_stub_t esp_stub_esp32s3_spi;
 extern const esp_stub_t esp_stub_esp32c2_spi;
+extern const esp_stub_t esp_stub_esp32h2_spi;
 extern const esp_stub_t esp_stub_esp32p4_spi;
+extern const esp_stub_t esp_stub_esp32h21_spi;
 extern const esp_stub_t esp_stub_esp32p4rev1_spi;
 
 static const esp_stub_t *bundled_provider(esp_loader_t *loader, target_chip_t chip, void *ctx)
@@ -70,6 +72,8 @@ const esp_stub_t *esp_loader_spi_stub_provider(esp_loader_t *loader, target_chip
         return &esp_stub_esp32s3_spi;
     case ESP32C2_CHIP:
         return &esp_stub_esp32c2_spi;
+    case ESP32H2_CHIP:
+        return &esp_stub_esp32h2_spi;
     case ESP32P4_CHIP: {
         /* GET_SECURITY_INFO is not served by the ROM over SPI, so select by the
          * eFuse chip revision instead of the ECO version. */
@@ -78,6 +82,8 @@ const esp_stub_t *esp_loader_spi_stub_provider(esp_loader_t *loader, target_chip
         return (got_rev && revision >= 300)
                ? &esp_stub_esp32p4_spi : &esp_stub_esp32p4rev1_spi;
     }
+    case ESP32H21_CHIP:
+        return &esp_stub_esp32h21_spi;
     default:
         return NULL;
     }

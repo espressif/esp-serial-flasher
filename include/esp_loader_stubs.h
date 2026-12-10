@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
 // SPDX-License-Identifier: Apache-2.0
-// auto-generated from esp-flasher-stub v2.0.0
-// Source: https://github.com/espressif/esp-flasher-stub/releases/tag/v2.0.0
+// auto-generated from esp-flasher-stub v2.1.0
+// Source: https://github.com/espressif/esp-flasher-stub/releases/tag/v2.1.0
 
 #pragma once
 

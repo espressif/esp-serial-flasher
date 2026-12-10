@@ -20,6 +20,7 @@ The following steps are performed in order to re-program the targets memory:
 - **Target**: Espressif MCU with SPI download support and a bundled SPI stub:
   - ESP32-C2, ESP32-C3
   - ESP32-S2, ESP32-S3
+  - ESP32-H2, ESP32-H21
   - ESP32-P4
 - One or two USB cables for power supply and programming.
 - Jumper cables for host-to-target connections.

@@ -16,7 +16,7 @@ jobs:
       - name: Regenerate stub sources
         run: |
           python3 cmake/gen_stub_sources.py \
-            '2.0.0' \
+            '2.1.0' \
             'https://github.com/espressif/esp-flasher-stub/releases/download' \
             .
 

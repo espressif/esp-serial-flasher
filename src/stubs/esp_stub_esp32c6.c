@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-// auto-generated from esp-flasher-stub v2.0.0 — esp32c6.json
-// Source: https://github.com/espressif/esp-flasher-stub/releases/tag/v2.0.0
+// auto-generated from esp-flasher-stub v2.1.0 — esp32c6.json
+// Source: https://github.com/espressif/esp-flasher-stub/releases/tag/v2.1.0
 
 #include "esp_loader.h"
 
