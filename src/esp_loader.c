@@ -50,6 +50,7 @@ static const char *target_chip_name(target_chip_t chip)
 #define LOAD_RAM_TIMEOUT_PER_MB 2000
 #define MD5_TIMEOUT_PER_MB 8000
 #define ERASE_FLASH_TIMEOUT_PER_MB 10000
+#define ERASE_WRITE_TIMEOUT_PER_MB 40000
 
 #define INITIAL_UART_BAUDRATE 115200
 
@@ -645,6 +646,19 @@ esp_loader_error_t esp_loader_flash_deflate_start(esp_loader_t *loader, esp_load
 }
 
 
+/*
+ * The stub acknowledges a compressed block before it writes it out, so a later
+ * command can wait for a lot of data to be erased and written. A block of blank
+ * data can expand to the whole image, so scale the wait with the image size.
+ */
+static uint32_t deflate_timeout(const esp_loader_t *loader, const esp_loader_flash_deflate_cfg_t *cfg)
+{
+    if (!loader->_stub_running) {
+        return DEFAULT_TIMEOUT;
+    }
+    return timeout_per_mb(cfg->image_size, ERASE_WRITE_TIMEOUT_PER_MB);
+}
+
 esp_loader_error_t esp_loader_flash_deflate_write(esp_loader_t *loader, esp_loader_flash_deflate_cfg_t *cfg, void *payload, uint32_t size)
 {
 
@@ -661,7 +675,7 @@ esp_loader_error_t esp_loader_flash_deflate_write(esp_loader_t *loader, esp_load
     uint32_t saved_seq = cfg->_state._sequence_number;
     do {
         cfg->_state._sequence_number = saved_seq;
-        loader->_port->ops->start_timer(loader->_port, DEFAULT_TIMEOUT);
+        loader->_port->ops->start_timer(loader->_port, deflate_timeout(loader, cfg));
         result = loader_flash_deflate_data_cmd(loader, &cfg->_state._sequence_number, payload, size);
         attempt++;
         if (result != ESP_LOADER_SUCCESS && attempt < SERIAL_FLASHER_WRITE_BLOCK_RETRIES) {
@@ -676,8 +690,6 @@ esp_loader_error_t esp_loader_flash_deflate_write(esp_loader_t *loader, esp_load
 
 esp_loader_error_t esp_loader_flash_deflate_finish(esp_loader_t *loader, esp_loader_flash_deflate_cfg_t *cfg)
 {
-    (void)cfg;
-
     if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SPI && !loader->_stub_running) {
         return ESP_LOADER_ERROR_UNSUPPORTED_FUNC;
     }
@@ -686,7 +698,7 @@ esp_loader_error_t esp_loader_flash_deflate_finish(esp_loader_t *loader, esp_loa
         return ESP_LOADER_SUCCESS;
     }
 
-    loader->_port->ops->start_timer(loader->_port, DEFAULT_TIMEOUT);
+    loader->_port->ops->start_timer(loader->_port, deflate_timeout(loader, cfg));
     return loader_flash_deflate_end_cmd(loader, true);
 }
 
