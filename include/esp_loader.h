@@ -138,7 +138,8 @@ typedef struct {
 typedef struct {
     uint32_t sync_timeout;  /*!< Maximum time to wait for response from serial interface. */
     int32_t trials;         /*!< Number of trials to connect to target. If greater than 1,
-                               100 millisecond delay is inserted after each try. */
+                               a delay is inserted after each try: 10 milliseconds on the serial
+                               interface (UART, USB), 100 milliseconds on SPI and SDIO. */
 } esp_loader_connect_args_t;
 
 #define ESP_LOADER_CONNECT_DEFAULT() { \
