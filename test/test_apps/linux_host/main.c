@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <zlib.h>
 #include "linux_port.h"
 #include "esp_loader.h"
 #include "esp_loader_stubs.h"
@@ -259,6 +260,87 @@ static test_result_t test_external_flash_stub(void)
     return result;
 }
 
+/* ----------------------- compressed blank image test --------------------- */
+
+#define BLANK_OFFSET    0x100000
+#define BLANK_SIZE      (2 * 1024 * 1024)
+
+/* Flash BLANK_SIZE bytes of @p value through the compressed path. */
+static test_result_t deflate_fill(esp_loader_t *loader, uint8_t value)
+{
+    static uint8_t image[BLANK_SIZE];
+    static uint8_t compressed[4096];
+    memset(image, value, sizeof(image));
+    uLongf compressed_size = sizeof(compressed);
+    CHECK_EQ(compress2(compressed, &compressed_size, image, sizeof(image), Z_BEST_COMPRESSION), Z_OK);
+
+    esp_loader_flash_deflate_cfg_t cfg = {
+        .offset          = BLANK_OFFSET,
+        .image_size      = BLANK_SIZE,
+        .compressed_size = (uint32_t)compressed_size,
+        .block_size      = FLASH_BLOCK_SIZE,
+    };
+    CHECK_EQ(esp_loader_flash_deflate_start(loader, &cfg), ESP_LOADER_SUCCESS);
+    for (uint32_t off = 0; off < compressed_size; off += FLASH_BLOCK_SIZE) {
+        uint32_t chunk = (compressed_size - off < FLASH_BLOCK_SIZE) ? (uint32_t)(compressed_size - off) : FLASH_BLOCK_SIZE;
+        CHECK_EQ(esp_loader_flash_deflate_write(loader, &cfg, compressed + off, chunk), ESP_LOADER_SUCCESS,
+                 "Compressed block at 0x%" PRIx32 " failed", off);
+    }
+    CHECK_EQ(esp_loader_flash_deflate_finish(loader, &cfg), ESP_LOADER_SUCCESS);
+
+    return TEST_PASS;
+}
+
+/*
+ * One compressed block expands to about 1 MiB. The ROM writes it out before it
+ * answers the block, and the stub while the next command waits. The stub erases
+ * as it goes and skips sectors that are already blank and pages of 0xff, so the
+ * region is filled with 0xa5 first, or there would be nothing slow to wait for.
+ */
+static test_result_t deflate_blank_image(esp_loader_t *loader, bool stub)
+{
+    esp_loader_connect_args_t connect_cfg = ESP_LOADER_CONNECT_DEFAULT();
+    CHECK_EQ(stub ? esp_loader_connect_with_stub(loader, &connect_cfg) : esp_loader_connect(loader, &connect_cfg),
+             ESP_LOADER_SUCCESS, "Cannot connect on %s", g_port1);
+
+    CHECK_EQ(deflate_fill(loader, 0xa5), TEST_PASS);
+    CHECK_EQ(deflate_fill(loader, 0xff), TEST_PASS);
+
+    /* MD5 of BLANK_SIZE bytes of 0xff */
+    CHECK_EQ(esp_loader_flash_verify_known_md5(loader, BLANK_OFFSET, BLANK_SIZE,
+             (const uint8_t *)"b23b5d09162b92c0284923a7f628d2a5"), ESP_LOADER_SUCCESS);
+    return TEST_PASS;
+}
+
+static test_result_t run_deflate_blank_image(bool stub)
+{
+    esp_loader_t loader;
+    linux_port_t port = {
+        .port.ops  = &g_uart_ops,
+        .device    = g_port1,
+        .baudrate  = DEFAULT_BAUD_RATE,
+        .gpio_mode = LINUX_GPIO_DTR_RTS,
+    };
+
+    CHECK_EQ(esp_loader_init_serial(&loader, &port.port), ESP_LOADER_SUCCESS,
+             "Cannot open %s", g_port1);
+
+    const test_result_t result = deflate_blank_image(&loader, stub);
+
+    esp_loader_deinit(&loader);
+    return result;
+}
+
+static test_result_t test_deflate_blank_image_rom(void)
+{
+    return run_deflate_blank_image(false);
+}
+
+static test_result_t test_deflate_blank_image_stub(void)
+{
+    return run_deflate_blank_image(true);
+}
+
 /* ------------------------------ test cases ------------------------------- */
 
 /* The test app is built with SERIAL_FLASHER_LOG_LEVEL=DEBUG so every macro is active. */
@@ -439,6 +521,8 @@ static const test_case_t test_cases[] = {
     { "register_read_write", test_register_read_write },
     { "chip_revision", test_chip_revision },
     { "external_flash_stub", test_external_flash_stub },
+    { "deflate_blank_image_rom", test_deflate_blank_image_rom },
+    { "deflate_blank_image_stub", test_deflate_blank_image_stub },
     { "log_levels", test_log_levels },
     { "log_hex", test_log_hex },
     { "log_null_callbacks", test_log_null_callbacks },
