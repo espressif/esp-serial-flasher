@@ -28,7 +28,9 @@ static esp_loader_error_t uart_initialize_conn(esp_loader_t *loader, esp_loader_
             if (--trials == 0) {
                 return ESP_LOADER_ERROR_TIMEOUT;
             }
-            loader->_port->ops->delay_ms(loader->_port, 100);
+            /* The ROM answers within ~1 ms once it has the baud rate, and
+               each try already waits sync_timeout, so a short gap is enough. */
+            loader->_port->ops->delay_ms(loader->_port, 10);
         } else if (err != ESP_LOADER_SUCCESS) {
             return err;
         }
