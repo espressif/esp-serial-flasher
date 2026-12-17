@@ -168,6 +168,10 @@ esp_loader_error_t esp_loader_connect(esp_loader_t *loader, esp_loader_connect_a
 
     RETURN_ON_ERROR(loader_detect_chip(loader));
 
+    if (loader->_protocol_type == ESP_LOADER_PROTOCOL_SERIAL) {
+        RETURN_ON_ERROR(loader_disable_watchdogs(loader));
+    }
+
     if (loader->_target == ESP32P4_CHIP && loader->_protocol_type == ESP_LOADER_PROTOCOL_SERIAL) {
         RETURN_ON_ERROR(loader_power_on_flash_esp32p4(loader));
     }
