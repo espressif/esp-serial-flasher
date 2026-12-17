@@ -20,6 +20,25 @@
 </div>
 <hr>
 
+## v2.2.0 (2026-12-17)
+
+### ✨ New Features
+
+- **flash**: add encrypted writes and flash security checks *(Jaroslav Burian - 03c405c)*
+- **spi**: support flashing over SPI *(Vojtech Piroch - abd617b)*
+- **esp32c61**: support SDIO interface *(Vojtech Piroch - 042af1c)*
+- **sdio**: use flasher stub with SDIO plugin *(Vojtech Piroch - d8f59be)*
+- Add SPI support for esp32h2 and esp32h21 *(Vojtech Piroch - e941a50)*
+
+### 🐛 Bug Fixes
+
+- **uart**: shorten the delay between SYNC tries to 10 ms *(Jaroslav Burian - f07fc63)*
+- **flash**: wait for compressed data to be written out *(Angelo Compagnucci - 38e60e6)*
+- **security_info**: accept the ESP32-S2 ROM response *(Jaroslav Burian - 750d7b3)*
+- **security_info**: derive flash encryption state from flash_crypt_cnt *(Jaroslav Burian - d32eb67)*
+- **esp32p4**: Power on flash before ROM or stub access since v3.1 *(GeneKong - e82069b)*
+
+
 ## v2.1.0 (2026-09-25)
 
 ### ✨ New Features
