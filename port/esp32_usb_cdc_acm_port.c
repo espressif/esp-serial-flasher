@@ -22,6 +22,15 @@ LOADER_PORT_STDIO_LOG_CALLBACK(esp32_usb_log, "esf-usb");
 
 static void usb_port_deinit_impl(esp32_usb_cdc_acm_port_t *p)
 {
+    /* Idempotency guard: deinit runs both from the USB-host event task
+     * (device disconnect) and from esp_loader_deinit().  A second teardown
+     * would close an already-released interface and abort(); later callers
+     * bail.  Cleared in esp32_usb_port_init() to keep the port reusable. */
+    if (p->_is_deinit) {
+        return;
+    }
+    p->_is_deinit = true;
+
     p->acm_host_error_callback        = NULL;
     p->device_disconnected_callback   = NULL;
     p->acm_host_serial_state_callback = NULL;
@@ -92,6 +101,7 @@ static esp_loader_error_t esp32_usb_port_init(esp_loader_port_t *port)
 {
     esp32_usb_cdc_acm_port_t *p = container_of(port, esp32_usb_cdc_acm_port_t, port);
 
+    p->_is_deinit = false;   /* port is being reopened — reset the deinit guard */
     p->_rx_stream_buffer = xStreamBufferCreate(1024, 1);
     if (p->_rx_stream_buffer == NULL) {
         ESP_LOGE(TAG, "Could not create the stream buffer for USB data reception");
